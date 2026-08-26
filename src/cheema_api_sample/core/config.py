@@ -1,0 +1,115 @@
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _load_env_file(path: Path) -> None:
+    if not path.exists():
+        return
+
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def _resolve_env_file() -> Path:
+    explicit_file = os.getenv("ENV_FILE")
+    if explicit_file:
+        explicit_path = Path(explicit_file)
+        return explicit_path if explicit_path.is_absolute() else PROJECT_ROOT / explicit_path
+    return PROJECT_ROOT / f".env.{os.getenv('APP_ENV', 'dev')}"
+
+
+def _to_bool(value: str | None, default: bool = False) -> bool:
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _split_csv(value: str) -> list[str]:
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def _is_prod_env(app_env: str) -> bool:
+    return app_env.strip().lower() in {"prod", "production"}
+
+
+def _validate_production_secrets(app_env: str, session_secret: str, jwt_secret: str, docs_token: str) -> None:
+    if not _is_prod_env(app_env):
+        return
+
+    weak_values = {
+        "",
+        "replace-with-strong-secret",
+        "replace-with-strong-jwt-secret",
+        "replace-docs-token",
+        "dev-session-secret",
+        "dev-secret",
+        "demo-docs",
+    }
+    if session_secret in weak_values or jwt_secret in weak_values or docs_token in weak_values:
+        raise RuntimeError(
+            "Production settings are unsafe. Configure strong SESSION_SECRET, JWT_SECRET, and DOCS_TOKEN values."
+        )
+
+
+env_file_path = _resolve_env_file()
+_load_env_file(env_file_path)
+
+
+@dataclass(frozen=True)
+class Settings:
+    APP_NAME: str
+    VERSION: str
+    API_V1_PREFIX: str
+    DOCS_URL: str
+    REDOC_URL: str
+    OPENAPI_URL: str
+    APP_ENV: str
+    DEBUG: bool
+    ENV_FILE: str
+    SESSION_SECRET: str
+    JWT_SECRET: str
+    DOCS_TOKEN: str
+    ALLOWED_HOSTS: list[str]
+    CORS_ALLOW_ORIGINS: list[str]
+    ENABLE_HTTPS_REDIRECT: bool
+    ENABLE_DOCS: bool
+    COOKIE_HTTPS_ONLY: bool
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        app_env = os.getenv("APP_ENV", "dev")
+        is_prod = _is_prod_env(app_env)
+        session_secret = os.getenv("SESSION_SECRET", "dev-session-secret")
+        jwt_secret = os.getenv("JWT_SECRET", "dev-secret")
+        docs_token = os.getenv("DOCS_TOKEN", "demo-docs")
+        _validate_production_secrets(app_env, session_secret, jwt_secret, docs_token)
+
+        return cls(
+            APP_NAME=os.getenv("APP_NAME", "Cheema API Sample"),
+            VERSION=os.getenv("APP_VERSION", "0.1.0"),
+            API_V1_PREFIX=os.getenv("API_V1_PREFIX", "/api/v1"),
+            DOCS_URL=os.getenv("DOCS_URL", "/docs"),
+            REDOC_URL=os.getenv("REDOC_URL", "/redoc"),
+            OPENAPI_URL=os.getenv("OPENAPI_URL", "/openapi.json"),
+            APP_ENV=app_env,
+            DEBUG=_to_bool(os.getenv("DEBUG"), default=False),
+            ENV_FILE=str(env_file_path),
+            SESSION_SECRET=session_secret,
+            JWT_SECRET=jwt_secret,
+            DOCS_TOKEN=docs_token,
+            ALLOWED_HOSTS=_split_csv(os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost,testserver")),
+            CORS_ALLOW_ORIGINS=_split_csv(os.getenv("CORS_ALLOW_ORIGINS", "http://localhost:3000")),
+            ENABLE_HTTPS_REDIRECT=_to_bool(os.getenv("ENABLE_HTTPS_REDIRECT"), default=False),
+            ENABLE_DOCS=_to_bool(os.getenv("ENABLE_DOCS"), default=not is_prod),
+            COOKIE_HTTPS_ONLY=_to_bool(os.getenv("COOKIE_HTTPS_ONLY"), default=is_prod),
+        )
+
+
+settings = Settings.from_env()

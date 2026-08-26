@@ -1,0 +1,13 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cheema-api-sample:latest
+    env_file:
+      - .env.dev
+    environment:
+      APP_ENV: dev
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
