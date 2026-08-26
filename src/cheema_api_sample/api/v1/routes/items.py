@@ -1,4 +1,4 @@
-﻿from cheema import APIRouter, HTTPError
+﻿from cheema import APIRouter, HTTPError, Query
 
 from cheema_api_sample.schemas.item import Item, ItemCreate
 from cheema_api_sample.services.item_service import item_service
@@ -7,8 +7,11 @@ router = APIRouter()
 
 
 @router.get("/", response_model=list[Item], summary="List items")
-async def list_items():
-    return item_service.list_items()
+async def list_items(
+    limit: int = Query(default=50, description="Max items to return"),
+    offset: int = Query(default=0, description="Items to skip"),
+):
+    return item_service.list_items(limit=limit, offset=offset)
 
 
 @router.post("/", response_model=Item, status_code=201, summary="Create item")

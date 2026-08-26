@@ -3,6 +3,7 @@
     CORSMiddleware,
     CSRFMiddleware,
     GZipMiddleware,
+    HTMLResponse,
     HTTPSRedirectMiddleware,
     MemorySessionBackend,
     MetricsMiddleware,
@@ -45,6 +46,21 @@ app.include_router(health_router, prefix=f"{settings.API_V1_PREFIX}/health", tag
 app.include_router(items_router, prefix=f"{settings.API_V1_PREFIX}/items", tags=["items"])
 app.include_router(advanced_router, prefix=f"{settings.API_V1_PREFIX}/advanced", tags=["advanced"])
 register_websocket_routes(app, f"{settings.API_V1_PREFIX}/advanced")
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+async def welcome():
+    if settings.ENABLE_DOCS:
+        docs_link = f'<a href="{settings.DOCS_URL}">{settings.DOCS_URL}</a>'
+    else:
+        docs_link = "disabled in this environment"
+    return f"""<h1>{settings.APP_NAME}</h1>
+<p>Environment: {settings.APP_ENV}</p>
+<p>API docs: {docs_link}</p>
+<p>Health check: <a href="{settings.API_V1_PREFIX}/health/">{settings.API_V1_PREFIX}/health/</a></p>"""
+
+
+app.add_status_route(auth=allow_docs)
 
 app.use_asgi(RequestIDMiddleware())
 app.use_asgi(ProxyHeadersMiddleware())

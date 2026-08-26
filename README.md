@@ -97,8 +97,10 @@ GitHub Actions CI is included at `.github/workflows/ci.yml`.
 ## 6. Included Endpoints
 
 Core:
+- `GET /` — HTML welcome page (links to docs and health check)
+- `GET /admin/status` — ops status endpoint (route table, middleware stack, uptime); gated by the same `x-docs-token` header as `/docs`
 - `GET /api/v1/health/`
-- `GET /api/v1/items/`
+- `GET /api/v1/items/` — supports `?limit=&offset=` pagination
 - `POST /api/v1/items/`
 
 Advanced examples:

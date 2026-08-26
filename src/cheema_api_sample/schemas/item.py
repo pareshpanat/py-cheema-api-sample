@@ -6,5 +6,7 @@ class ItemCreate(Model):
     description: str | None = None
 
 
-class Item(ItemCreate):
+class Item(Model):
     id: int
+    name: str = field(min_len=1, max_len=100)
+    description: str | None = None

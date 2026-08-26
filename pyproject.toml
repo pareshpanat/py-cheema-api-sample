@@ -26,7 +26,7 @@ classifiers = [
   "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
 ]
 dependencies = [
-  "py-cheema-api>=1.0.0",
+  "py-cheema-api>=1.0.1",
   "uvicorn>=0.30.0",
 ]
 
