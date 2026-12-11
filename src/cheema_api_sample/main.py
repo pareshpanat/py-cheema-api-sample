@@ -3,10 +3,11 @@
     CORSMiddleware,
     CSRFMiddleware,
     GZipMiddleware,
-    HTMLResponse,
     HTTPSRedirectMiddleware,
+    JSONResponse,
     MemorySessionBackend,
     MetricsMiddleware,
+    ProblemDetailsResponse,
     PrometheusMiddleware,
     ProxyHeadersMiddleware,
     Request,
@@ -17,10 +18,10 @@
 )
 
 from cheema_api_sample.api.v1.routes.advanced import register_websocket_routes
-from cheema_api_sample.api.v1.routes.advanced import router as advanced_router
-from cheema_api_sample.api.v1.routes.health import router as health_router
-from cheema_api_sample.api.v1.routes.items import router as items_router
+from cheema_api_sample.api.versions import register_api_versions
 from cheema_api_sample.core.config import settings
+from cheema_api_sample.web.routes import router as web_router
+from cheema_api_sample.web.templating import STATIC_DIR
 
 session_backend = MemorySessionBackend()
 metrics_events: list[tuple[str, int, float]] = []
@@ -40,25 +41,16 @@ app = Cheema(
     openapi_url=settings.OPENAPI_URL if settings.ENABLE_DOCS else None,
     # docs_auth=allow_docs,
     operation_id_strategy="method_path",
+    # RFC 9457 errors: every error is application/problem+json with type/title/status/detail/instance.
+    problem_details=settings.PROBLEM_DETAILS,
 )
 
-app.include_router(health_router, prefix=f"{settings.API_V1_PREFIX}/health", tags=["health"])
-app.include_router(items_router, prefix=f"{settings.API_V1_PREFIX}/items", tags=["items"])
-app.include_router(advanced_router, prefix=f"{settings.API_V1_PREFIX}/advanced", tags=["advanced"])
+register_api_versions(app)
 register_websocket_routes(app, f"{settings.API_V1_PREFIX}/advanced")
 
-
-@app.get("/", response_class=HTMLResponse, include_in_schema=False)
-async def welcome():
-    if settings.ENABLE_DOCS:
-        docs_link = f'<a href="{settings.DOCS_URL}">{settings.DOCS_URL}</a>'
-    else:
-        docs_link = "disabled in this environment"
-    return f"""<h1>{settings.APP_NAME}</h1>
-<p>Environment: {settings.APP_ENV}</p>
-<p>API docs: {docs_link}</p>
-<p>Health check: <a href="{settings.API_V1_PREFIX}/health/">{settings.API_V1_PREFIX}/health/</a></p>"""
-
+# HTML pages (Jinja2 templates) and their static files; templates link to both with url_for().
+app.include_router(web_router)
+app.mount_static("/static", str(STATIC_DIR), name="static")
 
 app.add_status_route(auth=allow_docs)
 
@@ -110,5 +102,7 @@ def tweak_openapi(doc):
 
 
 @app.exception_handler(ValueError)
-async def value_error_handler(_req: Request, exc: ValueError):
-    return {"error": str(exc), "kind": "value_error"}
+async def value_error_handler(req: Request, exc: ValueError):
+    if settings.PROBLEM_DETAILS:
+        return ProblemDetailsResponse(400, detail=str(exc), instance=req.path, kind="value_error")
+    return JSONResponse({"error": str(exc), "kind": "value_error"}, status=400)

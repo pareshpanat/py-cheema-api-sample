@@ -33,4 +33,4 @@ EXPOSE 8000
 
 USER appuser
 
-CMD ["uvicorn", "cheema_api_sample.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["cheema", "run", "cheema_api_sample.main:app", "--host", "0.0.0.0", "--port", "8000"]

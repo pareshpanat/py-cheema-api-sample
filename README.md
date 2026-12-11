@@ -7,7 +7,14 @@ Use this repository as a template for building and publishing your own API servi
 - environment-based configuration
 - middleware stack (request IDs, logging, metrics, CORS, host validation, sessions, CSRF)
 - auth examples (API key, bearer, JWT, OAuth2)
+- API versioning (`/api/v1` deprecated next to `/api/v2`) with `Deprecation`/`Sunset`/`Link` headers
+- RFC 9457 problem-details errors (`application/problem+json`)
+- HTML pages with Jinja2 templates, static files and `url_for()` links
+- `cheema dev` / `cheema run` to serve the app
 - API tests + lint-ready setup for CI
+
+Requires **py-cheema-api 1.0.3** or newer. 1.0.3 is not on PyPI yet: until it is, install it from GitHub
+first (see Quick Start).
 
 ## 1. Quick Start
 
@@ -17,7 +24,13 @@ python -m venv .venv
 Copy-Item .env.example .env.dev
 ```
 
-Install dependencies (choose one):
+Until py-cheema-api 1.0.3 is published on PyPI, install it from GitHub first:
+
+```powershell
+pip install "py-cheema-api[server,templates] @ git+https://github.com/pareshpanat/py-cheema-api@main"
+```
+
+Then install dependencies (choose one):
 
 Option A (recommended for contributors, uses `pyproject.toml`):
 
@@ -35,19 +48,28 @@ Run in development:
 
 ```powershell
 $env:APP_ENV = "dev"
-uvicorn --app-dir src cheema_api_sample.main:app --reload
+cheema dev --app-dir src cheema_api_sample.main:app
 ```
 
+`cheema dev` serves on `127.0.0.1:8000` and restarts when a `.py` file changes (add
+`--reload-include "*.html"` to also restart on template edits; Jinja2 already picks up template changes
+without a restart). `uvicorn --app-dir src cheema_api_sample.main:app --reload` still works too.
+
+Home page (dev): `http://127.0.0.1:8000/`
 API docs (dev): `http://127.0.0.1:8000/docs`
 
 ## 2. Project Layout
 
 ```text
 src/cheema_api_sample/
-  api/v1/routes/      # HTTP endpoints
+  api/v1/routes/      # v1 HTTP endpoints (health, items, advanced)
+  api/v2/routes/      # v2 HTTP endpoints (items with paging, lookup and Location header)
+  api/versions.py     # app.include_version() for v1 and v2
   core/config.py      # env/config loading and validation
+  core/problems.py    # problem type URIs for RFC 9457 errors
   schemas/            # request/response models
   services/           # business logic layer
+  web/                # HTML pages: Jinja2 templates, static files, page routes
   main.py             # app setup + middleware + router mounting
 tests/
 ```
@@ -64,6 +86,10 @@ Important variables:
 - `SESSION_SECRET`, `JWT_SECRET`, `DOCS_TOKEN`
 - `ALLOWED_HOSTS`, `CORS_ALLOW_ORIGINS`
 - `ENABLE_HTTPS_REDIRECT`, `COOKIE_HTTPS_ONLY`, `ENABLE_DOCS`
+- `API_V1_PREFIX`, `API_V2_PREFIX`: where each API version is served
+- `API_V1_DEPRECATED_ON`, `API_V1_SUNSET_ON` (ISO dates) and `API_V1_MIGRATION_URL`: mark v1 deprecated;
+  leave empty to serve v1 as a normal version (the default in `.env.prod`)
+- `PROBLEM_DETAILS`: `true` (default) for RFC 9457 errors, `false` for the `{"error": ..., "detail": ...}` shape
 
 Production safety:
 - if `APP_ENV=prod`, startup fails when secrets are weak/default
@@ -76,8 +102,10 @@ Example local production-like run:
 ```powershell
 $env:APP_ENV = "prod"
 $env:ENV_FILE = ".env.prod"
-uvicorn --app-dir src cheema_api_sample.main:app --host 0.0.0.0 --port 8000
+cheema run --app-dir src cheema_api_sample.main:app --workers 2
 ```
+
+`cheema run` uses production defaults: `0.0.0.0:8000`, no reload, proxy headers trusted.
 
 Recommended deployment pattern:
 - run behind a reverse proxy / ingress (Nginx, Envoy, ALB, etc.)
@@ -96,12 +124,19 @@ GitHub Actions CI is included at `.github/workflows/ci.yml`.
 
 ## 6. Included Endpoints
 
+Pages (Jinja2 templates):
+- `GET /` — HTML home page: API versions, health checks and items, all linked with `url_for()`
+- `GET /items/{item_id}` — HTML page for one item
+- `GET /static/site.css` — static files (`mount_static(..., name="static")`)
+
 Core:
-- `GET /` — HTML welcome page (links to docs and health check)
 - `GET /admin/status` — ops status endpoint (route table, middleware stack, uptime); gated by the same `x-docs-token` header as `/docs`
-- `GET /api/v1/health/`
+- `GET /api/v1/health/`, `GET /api/v2/health/` — one handler serving both versions
 - `GET /api/v1/items/` — supports `?limit=&offset=` pagination
 - `POST /api/v1/items/`
+- `GET /api/v2/items/` — `{"items": [...], "total": n, "next": "<url or null>"}`
+- `GET /api/v2/items/{item_id}`
+- `POST /api/v2/items/` — returns `201` with a `Location` header
 
 Advanced examples:
 - `GET /api/v1/advanced/whoami`
@@ -113,20 +148,60 @@ Advanced examples:
 - `WS /api/v1/advanced/ws/{name}`
 - `GET /metrics`
 
-## 7. Publishing Checklist
+## 7. py-cheema-api 1.0.3 Features in This Sample
+
+| Feature | Where to look |
+|---|---|
+| Run command: `cheema dev` / `cheema run` | Quick Start, section 4, `Dockerfile` |
+| `url_for()` / `url_path_for()` | `api/v2/routes/items.py` (`next` link, `Location` header), `web/templates/*.html` |
+| `Jinja2Templates` | `web/templating.py` (with a context processor), `web/routes.py`, `web/templates/` |
+| Problem details (RFC 9457) | `Cheema(problem_details=...)` in `main.py`, `core/problems.py`, `HTTPError(..., problem_type=...)` |
+| API versioning | `api/versions.py` (`app.include_version()`), `api/v1/router.py`, `api/v2/router.py` |
+
+API versioning:
+- Each version's routers are registered with `app.include_version("v1", router, prefix="/api/v1", ...)`.
+- Route names get a version prefix (`url_for("v2:get_item", item_id=1)`) and OpenAPI operation ids a
+  `v1_`/`v2_` prefix, so both versions can have a `list_items` endpoint.
+- With the dates in `.env.dev`, every v1 response carries:
+
+```text
+Deprecation: @1796083200
+Sunset: Wed, 30 Jun 2027 00:00:00 GMT
+Link: <https://example.com/docs/migrate-to-v2>; rel="deprecation"; type="text/html"
+```
+
+Problem details: every error (including 404s for unknown routes, validation errors and middleware
+rejections) is `application/problem+json`:
+
+```json
+{
+  "type": "https://example.com/problems/item-not-found",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "Item not found",
+  "instance": "/api/v2/items/42",
+  "item_id": 42
+}
+```
+
+## 8. Publishing Checklist
 
 - Update `pyproject.toml` project metadata and repository URLs
 - Replace placeholder secrets in `.env.prod`
 - Confirm `ALLOWED_HOSTS` and `CORS_ALLOW_ORIGINS` for your domains
 - Add your license year/owner in `LICENSE`
 - Enable branch protection and CI required checks in GitHub
+- Point `PROBLEM_BASE_URL` in `core/problems.py` and `API_V1_MIGRATION_URL` at your own docs
+- Once py-cheema-api 1.0.3 is on PyPI, drop the GitHub install line from `.github/workflows/ci.yml` and `requirements.txt`
 
-## 8. Contributing and Security
+## 9. Contributing and Security
 
 - Contribution guide: `CONTRIBUTING.md`
 - Security policy: `SECURITY.md`
 
-## 9. Docker
+## 10. Docker
+
+The image installs py-cheema-api from PyPI, so building it needs 1.0.3 to be published there.
 
 Build image:
 

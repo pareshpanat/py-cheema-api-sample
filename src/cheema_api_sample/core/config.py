@@ -1,5 +1,6 @@
 import os
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -29,6 +30,13 @@ def _to_bool(value: str | None, default: bool = False) -> bool:
     if value is None:
         return default
     return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _to_date(value: str | None) -> date | None:
+    """Parse an ISO date such as 2026-12-01; an empty value means "not set"."""
+    if value is None or not value.strip():
+        return None
+    return date.fromisoformat(value.strip())
 
 
 def _split_csv(value: str) -> list[str]:
@@ -67,6 +75,10 @@ class Settings:
     APP_NAME: str
     VERSION: str
     API_V1_PREFIX: str
+    API_V2_PREFIX: str
+    API_V1_DEPRECATED_ON: date | None
+    API_V1_SUNSET_ON: date | None
+    API_V1_MIGRATION_URL: str | None
     DOCS_URL: str
     REDOC_URL: str
     OPENAPI_URL: str
@@ -81,6 +93,7 @@ class Settings:
     ENABLE_HTTPS_REDIRECT: bool
     ENABLE_DOCS: bool
     COOKIE_HTTPS_ONLY: bool
+    PROBLEM_DETAILS: bool
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -95,6 +108,10 @@ class Settings:
             APP_NAME=os.getenv("APP_NAME", "Cheema API Sample"),
             VERSION=os.getenv("APP_VERSION", "0.1.0"),
             API_V1_PREFIX=os.getenv("API_V1_PREFIX", "/api/v1"),
+            API_V2_PREFIX=os.getenv("API_V2_PREFIX", "/api/v2"),
+            API_V1_DEPRECATED_ON=_to_date(os.getenv("API_V1_DEPRECATED_ON")),
+            API_V1_SUNSET_ON=_to_date(os.getenv("API_V1_SUNSET_ON")),
+            API_V1_MIGRATION_URL=os.getenv("API_V1_MIGRATION_URL") or None,
             DOCS_URL=os.getenv("DOCS_URL", "/docs"),
             REDOC_URL=os.getenv("REDOC_URL", "/redoc"),
             OPENAPI_URL=os.getenv("OPENAPI_URL", "/openapi.json"),
@@ -109,6 +126,7 @@ class Settings:
             ENABLE_HTTPS_REDIRECT=_to_bool(os.getenv("ENABLE_HTTPS_REDIRECT"), default=False),
             ENABLE_DOCS=_to_bool(os.getenv("ENABLE_DOCS"), default=not is_prod),
             COOKIE_HTTPS_ONLY=_to_bool(os.getenv("COOKIE_HTTPS_ONLY"), default=is_prod),
+            PROBLEM_DETAILS=_to_bool(os.getenv("PROBLEM_DETAILS"), default=True),
         )
 
 

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ app_name }}{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_path_for('static', path='site.css') }}">
+</head>
+<body>
+  <header>
+    <a href="{{ url_path_for('welcome') }}">{{ app_name }}</a>
+    <span class="env">{{ app_env }}</span>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

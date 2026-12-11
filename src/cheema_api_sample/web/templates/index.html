@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ app_name }}</h1>
+<p>Environment: {{ app_env }}</p>
+<p>API docs:
+  {% if docs_url %}<a href="{{ docs_url }}">{{ docs_url }}</a>{% else %}disabled in this environment{% endif %}
+</p>
+
+<h2>API versions</h2>
+<ul>
+  {% for name, info in versions.items() %}
+  <li>
+    <strong>{{ name }}</strong> at <code>{{ info.prefix }}</code>
+    (health check: <a href="{{ url_path_for(name ~ ':health_check') }}">{{ url_path_for(name ~ ':health_check') }}</a>)
+    {% if info.deprecated %}<span class="deprecated">deprecated{% if info.sunset %}, removed after {{ info.sunset }}{% endif %}</span>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+
+<h2>Items</h2>
+{% if items %}
+<ul>
+  {% for item in items %}
+  <li><a href="{{ url_path_for('item_page', item_id=item.id) }}">{{ item.name }}</a></li>
+  {% endfor %}
+</ul>
+{% else %}
+<p>No items yet. Create one with <code>POST {{ url_path_for('v2:create_item') }}</code>.</p>
+{% endif %}
+{% endblock %}
