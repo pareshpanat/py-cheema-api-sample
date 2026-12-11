@@ -2,7 +2,7 @@
 
 from cheema_api_sample.core.config import settings
 
-router = APIRouter()
+router = APIRouter(prefix="/health", tags=["health"])
 
 
 @router.get("/", summary="Health check")

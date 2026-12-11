@@ -45,4 +45,5 @@ def test_advanced_create_user_validation_and_success():
         content=json.dumps({"fullName": "admin", "age": 21}),
     )
     assert bad.status_code == 422
-    assert bad.json()["error"] == "Validation Error"
+    assert bad.headers["content-type"] == "application/problem+json"
+    assert bad.json()["detail"] == "Validation Error"

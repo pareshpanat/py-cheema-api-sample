@@ -1,4 +1,6 @@
-py-cheema-api==1.0.1
+# py-cheema-api 1.0.3 is not on PyPI yet. Until it is, install it from GitHub first:
+#   pip install "py-cheema-api[server,templates] @ git+https://github.com/pareshpanat/py-cheema-api@main"
+py-cheema-api[server,templates]>=1.0.3
 uvicorn>=0.30.0
 pytest>=8.0.0
 httpx>=0.27.0

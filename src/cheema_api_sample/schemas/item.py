@@ -10,3 +10,9 @@ class Item(Model):
     id: int
     name: str = field(min_len=1, max_len=100)
     description: str | None = None
+
+
+class ItemPage(Model):
+    items: list[Item]
+    total: int
+    next: str | None = None

@@ -34,7 +34,7 @@
 
 from cheema_api_sample.core.config import settings
 
-router = APIRouter()
+router = APIRouter(prefix="/advanced", tags=["advanced"])
 ws_manager = ConnectionManager()
 
 api_key_dep = api_key_auth("x-api-key")
