@@ -13,8 +13,7 @@ Use this repository as a template for building and publishing your own API servi
 - `cheema dev` / `cheema run` to serve the app
 - API tests + lint-ready setup for CI
 
-Requires **py-cheema-api 1.0.3** or newer. 1.0.3 is not on PyPI yet: until it is, install it from GitHub
-first (see Quick Start).
+Requires **py-cheema-api 1.0.3** or newer, installed from PyPI.
 
 ## 1. Quick Start
 
@@ -24,13 +23,7 @@ python -m venv .venv
 Copy-Item .env.example .env.dev
 ```
 
-Until py-cheema-api 1.0.3 is published on PyPI, install it from GitHub first:
-
-```powershell
-pip install "py-cheema-api[server,templates] @ git+https://github.com/pareshpanat/py-cheema-api@main"
-```
-
-Then install dependencies (choose one):
+Install dependencies (choose one):
 
 Option A (recommended for contributors, uses `pyproject.toml`):
 
@@ -192,7 +185,6 @@ rejections) is `application/problem+json`:
 - Add your license year/owner in `LICENSE`
 - Enable branch protection and CI required checks in GitHub
 - Point `PROBLEM_BASE_URL` in `core/problems.py` and `API_V1_MIGRATION_URL` at your own docs
-- Once py-cheema-api 1.0.3 is on PyPI, drop the GitHub install line from `.github/workflows/ci.yml` and `requirements.txt`
 
 ## 9. Contributing and Security
 
@@ -200,8 +192,6 @@ rejections) is `application/problem+json`:
 - Security policy: `SECURITY.md`
 
 ## 10. Docker
-
-The image installs py-cheema-api from PyPI, so building it needs 1.0.3 to be published there.
 
 Build image:
 

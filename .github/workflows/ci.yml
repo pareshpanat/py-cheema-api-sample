@@ -20,8 +20,6 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          # py-cheema-api 1.0.3 is not on PyPI yet: install it from GitHub until it is, then drop this line.
-          pip install "py-cheema-api[server,templates] @ git+https://github.com/pareshpanat/py-cheema-api@main"
           pip install -e ".[dev]"
 
       - name: Lint
