@@ -23,12 +23,15 @@ classifiers = [
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Topic :: Internet :: WWW/HTTP :: HTTP Servers",
 ]
 dependencies = [
   # [server] adds uvicorn for `cheema dev` / `cheema run`; [templates] adds Jinja2 for the HTML pages.
-  # 1.0.3 is needed for the run command, url_for(), Jinja2Templates, problem details and include_version().
-  "py-cheema-api[server,templates]>=1.0.3",
+  # 1.0.4 is needed for `from __future__ import annotations` and self-referencing models.
+  "py-cheema-api[server,templates]>=1.0.4",
   "uvicorn>=0.30.0",
 ]
 

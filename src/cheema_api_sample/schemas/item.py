@@ -1,4 +1,6 @@
-﻿from cheema import Model, field
+﻿from __future__ import annotations
+
+from cheema import Model, field
 
 
 class ItemCreate(Model):

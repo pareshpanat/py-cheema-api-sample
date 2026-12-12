@@ -1,5 +1,7 @@
 """HTML pages rendered with Jinja2 templates."""
 
+from __future__ import annotations
+
 from cheema import APIRouter, HTTPError, Request
 
 from cheema_api_sample.core.problems import ITEM_NOT_FOUND

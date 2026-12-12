@@ -13,7 +13,7 @@ Use this repository as a template for building and publishing your own API servi
 - `cheema dev` / `cheema run` to serve the app
 - API tests + lint-ready setup for CI
 
-Requires **py-cheema-api 1.0.3** or newer, installed from PyPI.
+Requires **py-cheema-api 1.0.4** or newer, installed from PyPI. Python 3.11 to 3.15.
 
 ## 1. Quick Start
 
@@ -56,7 +56,7 @@ API docs (dev): `http://127.0.0.1:8000/docs`
 ```text
 src/cheema_api_sample/
   api/v1/routes/      # v1 HTTP endpoints (health, items, advanced)
-  api/v2/routes/      # v2 HTTP endpoints (items with paging, lookup and Location header)
+  api/v2/routes/      # v2 HTTP endpoints (paged items, lookup, Location header, category tree)
   api/versions.py     # app.include_version() for v1 and v2
   core/config.py      # env/config loading and validation
   core/problems.py    # problem type URIs for RFC 9457 errors
@@ -130,6 +130,7 @@ Core:
 - `GET /api/v2/items/` — `{"items": [...], "total": n, "next": "<url or null>"}`
 - `GET /api/v2/items/{item_id}`
 - `POST /api/v2/items/` — returns `201` with a `Location` header
+- `POST /api/v2/categories/` — validates a nested category tree
 
 Advanced examples:
 - `GET /api/v1/advanced/whoami`
@@ -176,6 +177,17 @@ rejections) is `application/problem+json`:
   "item_id": 42
 }
 ```
+
+### New in py-cheema-api 1.0.4
+
+| Feature | Where to look |
+|---|---|
+| `from __future__ import annotations` in route and model modules | `schemas/`, `api/v*/routes/`, `web/routes.py` |
+| Self-referencing models (`children: list[Category]`) | `schemas/category.py`, `api/v2/routes/categories.py` |
+
+Upgrading your own project from 1.0.3? Read the
+[upgrade notes](https://github.com/pareshpanat/py-cheema-api#upgrading-from-103-or-earlier): if you use string
+annotations, validation that used to be skipped now runs.
 
 ## 8. Publishing Checklist
 
