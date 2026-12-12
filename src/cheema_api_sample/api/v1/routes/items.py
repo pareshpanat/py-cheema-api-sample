@@ -1,4 +1,6 @@
-﻿from cheema import APIRouter, HTTPError, Query
+﻿from __future__ import annotations
+
+from cheema import APIRouter, HTTPError, Query
 
 from cheema_api_sample.core.problems import FORBIDDEN_ITEM_NAME
 from cheema_api_sample.schemas.item import Item, ItemCreate

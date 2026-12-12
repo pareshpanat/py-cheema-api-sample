@@ -1,4 +1,6 @@
-﻿from cheema import APIRouter
+﻿from __future__ import annotations
+
+from cheema import APIRouter
 
 from cheema_api_sample.core.config import settings
 

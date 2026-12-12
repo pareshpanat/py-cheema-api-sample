@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from cheema import APIRouter, HTTPError, JSONResponse, Query, Request
 
 from cheema_api_sample.core.problems import FORBIDDEN_ITEM_NAME, ITEM_NOT_FOUND

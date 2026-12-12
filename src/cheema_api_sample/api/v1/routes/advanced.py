@@ -1,4 +1,6 @@
-﻿from cheema import (
+﻿from __future__ import annotations
+
+from cheema import (
     APIRouter,
     BackgroundTask,
     Body,
