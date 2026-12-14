@@ -30,8 +30,9 @@ classifiers = [
 ]
 dependencies = [
   # [server] adds uvicorn for `cheema dev` / `cheema run`; [templates] adds Jinja2 for the HTML pages.
-  # 1.0.4 is needed for `from __future__ import annotations` and self-referencing models.
-  "py-cheema-api[server,templates]>=1.0.4",
+  # 1.0.5 is needed for Annotated parameters, Path() constraints, `response: Response`,
+  # Cheema(lifespan=...) and the app metadata settings.
+  "py-cheema-api[server,templates]>=1.0.5",
   "uvicorn>=0.30.0",
 ]
 

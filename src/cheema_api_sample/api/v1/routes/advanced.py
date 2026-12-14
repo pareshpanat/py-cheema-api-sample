@@ -1,5 +1,7 @@
 ﻿from __future__ import annotations
 
+from typing import Annotated
+
 from cheema import (
     APIRouter,
     BackgroundTask,
@@ -13,6 +15,7 @@ from cheema import (
     HTTPError,
     Model,
     NegotiatedResponse,
+    Path,
     Query,
     RedirectResponse,
     Request,
@@ -30,6 +33,7 @@ from cheema import (
     oauth2_authorization_code,
     oauth2_bearer,
     oauth2_client_credentials,
+    status,
     websocket_token_auth,
     with_cache_headers,
 )
@@ -64,6 +68,10 @@ ws_token_dep = websocket_token_auth("token")
 
 async def get_user_agent(req: Request):
     return req.headers.get("user-agent", "unknown")
+
+
+# A reusable dependency alias (py-cheema-api 1.0.5): `ua: UserAgent` in any handler runs get_user_agent.
+UserAgent = Annotated[str, Depends(get_user_agent)]
 
 
 class UserIn(Model):
@@ -171,13 +179,16 @@ async def binary_note(data: bytes = Body(media_type="application/octet-stream"))
     return {"size": len(data)}
 
 
-@router.get("/hello/{name}", summary="Dependency injection")
-async def hello(name: str, ua=Depends(get_user_agent)):
+@router.get("/hello/{name}", summary="Dependency injection (Annotated style)")
+async def hello(name: Annotated[str, Path(min_length=1, max_length=40)], ua: UserAgent):
     return {"hello": name, "ua": ua}
 
 
-@router.get("/search", summary="Query + Header extraction")
-async def search(tags: list[str] = Query(), trace_id: str | None = Header(alias="x-trace-id", required=False)):
+@router.get("/search", summary="Query + Header extraction (Annotated style)")
+async def search(
+    tags: Annotated[list[str], Query()],
+    trace_id: Annotated[str | None, Header(alias="x-trace-id", max_length=64, pattern=r"^[A-Za-z0-9-]+$")] = None,
+):
     return {"tags": tags, "trace_id": trace_id}
 
 
@@ -214,7 +225,7 @@ async def file_path_view(file_path: str):
 )
 async def create_user(user: UserIn):
     if user["age"] == 0:
-        raise HTTPError(409, "User conflict")
+        raise HTTPError(status.HTTP_409_CONFLICT, "User conflict")
     return {"id": 1, "name": user["name"], "age": user["age"]}
 
 
@@ -255,7 +266,7 @@ async def secure_with_oauth_client(payload=Security(oauth_client_dep, scopes=["w
 
 @router.get("/demo-error", summary="Typed HTTP errors")
 async def demo_error():
-    raise HTTPError(409, "Conflict example")
+    raise HTTPError(status.HTTP_409_CONFLICT, "Conflict example")
 
 
 def register_websocket_routes(app: Cheema, base_path: str) -> None:
