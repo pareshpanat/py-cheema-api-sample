@@ -20,6 +20,7 @@
 from cheema_api_sample.api.v1.routes.advanced import register_websocket_routes
 from cheema_api_sample.api.versions import register_api_versions
 from cheema_api_sample.core.config import settings
+from cheema_api_sample.core.lifespan import lifespan
 from cheema_api_sample.web.routes import router as web_router
 from cheema_api_sample.web.templating import STATIC_DIR
 
@@ -43,6 +44,20 @@ app = Cheema(
     operation_id_strategy="method_path",
     # RFC 9457 errors: every error is application/problem+json with type/title/status/detail/instance.
     problem_details=settings.PROBLEM_DETAILS,
+    # Startup and shutdown in one async context manager; what it yields becomes app.state values.
+    lifespan=lifespan,
+    # OpenAPI `info` and tag metadata (py-cheema-api 1.0.5). Replace these with your own details.
+    description="Sample app demonstrating advanced py-cheema-api capabilities.",
+    summary="Production-focused REST API starter",
+    contact={"name": "API support", "url": "https://example.com/support"},
+    license_info={"name": "MIT", "url": "https://opensource.org/license/mit"},
+    openapi_tags=[
+        {"name": "health", "description": "Liveness checks, served by both API versions"},
+        {"name": "items", "description": "Item catalog"},
+        {"name": "categories", "description": "Nested category trees (v2)"},
+        {"name": "system", "description": "Framework version, uptime and cache stats (v2)"},
+        {"name": "advanced", "description": "Auth, streaming, negotiation and other framework features (v1)"},
+    ],
 )
 
 register_api_versions(app)
@@ -96,7 +111,6 @@ app.set_openapi_extension("x-sample", {"name": "cheema-api-sample", "environment
 
 @app.openapi_transform
 def tweak_openapi(doc):
-    doc["info"]["description"] = "Sample app demonstrating advanced py-cheema-api capabilities."
     doc["info"]["x-docs-auth-header"] = "x-docs-token"
     return doc
 

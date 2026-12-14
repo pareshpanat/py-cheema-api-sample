@@ -9,11 +9,13 @@ Use this repository as a template for building and publishing your own API servi
 - auth examples (API key, bearer, JWT, OAuth2)
 - API versioning (`/api/v1` deprecated next to `/api/v2`) with `Deprecation`/`Sunset`/`Link` headers
 - RFC 9457 problem-details errors (`application/problem+json`)
+- FastAPI-style `Annotated` parameters and dependencies, with `Path()`/`Query()` constraints
+- startup and shutdown in one `lifespan` context manager
 - HTML pages with Jinja2 templates, static files and `url_for()` links
 - `cheema dev` / `cheema run` to serve the app
 - API tests + lint-ready setup for CI
 
-Requires **py-cheema-api 1.0.4** or newer, installed from PyPI. Python 3.11 to 3.15.
+Requires **py-cheema-api 1.0.5** or newer, installed from PyPI. Python 3.11 to 3.15.
 
 ## 1. Quick Start
 
@@ -56,9 +58,10 @@ API docs (dev): `http://127.0.0.1:8000/docs`
 ```text
 src/cheema_api_sample/
   api/v1/routes/      # v1 HTTP endpoints (health, items, advanced)
-  api/v2/routes/      # v2 HTTP endpoints (paged items, lookup, Location header, category tree)
+  api/v2/routes/      # v2 HTTP endpoints (paged items, lookup, Location header, category tree, system info)
   api/versions.py     # app.include_version() for v1 and v2
   core/config.py      # env/config loading and validation
+  core/lifespan.py    # startup/shutdown: values shared through app.state
   core/problems.py    # problem type URIs for RFC 9457 errors
   schemas/            # request/response models
   services/           # business logic layer
@@ -113,6 +116,13 @@ ruff check .
 pytest -q
 ```
 
+Export the OpenAPI document (for client generators or contract checks) and check the framework version:
+
+```powershell
+cheema openapi --app-dir src cheema_api_sample.main:app --output openapi.json
+cheema --version
+```
+
 GitHub Actions CI is included at `.github/workflows/ci.yml`.
 
 ## 6. Included Endpoints
@@ -131,6 +141,7 @@ Core:
 - `GET /api/v2/items/{item_id}`
 - `POST /api/v2/items/` — returns `201` with a `Location` header
 - `POST /api/v2/categories/` — validates a nested category tree
+- `GET /api/v2/system/info` — framework version, uptime and cache stats from values the lifespan created
 
 Advanced examples:
 - `GET /api/v1/advanced/whoami`
@@ -188,6 +199,27 @@ rejections) is `application/problem+json`:
 Upgrading your own project from 1.0.3? Read the
 [upgrade notes](https://github.com/pareshpanat/py-cheema-api#upgrading-from-103-or-earlier): if you use string
 annotations, validation that used to be skipped now runs.
+
+### New in py-cheema-api 1.0.5
+
+| Feature | Where to look |
+|---|---|
+| `Annotated` parameters and reusable aliases (`ItemId = Annotated[int, Path(ge=1)]`) | `api/v2/routes/items.py`, `api/v1/routes/advanced.py` (`hello`, `search`) |
+| `Annotated` dependency aliases (`UserAgent = Annotated[str, Depends(get_user_agent)]`) | `api/v1/routes/advanced.py`, `api/v2/routes/system.py` |
+| `Path()` and `ge`/`le`/`min_length`/`max_length`/`pattern` on markers (`422` when broken, shown in OpenAPI) | `api/v2/routes/items.py` (`limit`, `offset`, `item_id`), `advanced.py` (`x-trace-id` header) |
+| `response: Response` to set headers while returning plain data (so `response_model` still applies) | `create_item` in `api/v2/routes/items.py` (`Location` header) |
+| `from cheema import status` | `api/v2/routes/items.py`, `api/v1/routes/advanced.py` |
+| `Cheema(lifespan=...)`; a yielded dict becomes `app.state` | `core/lifespan.py`, read with `app_state_dependency()` in `api/v2/routes/system.py` |
+| `MemoryCache` LRU eviction, `sweep_interval=`, `get_or_set()` once per key, `stats()` | `core/lifespan.py`, `api/v2/routes/system.py` |
+| App metadata: `description`, `summary`, `contact`, `license_info`, `openapi_tags` | `Cheema(...)` in `main.py` |
+| `app.openapi()`, `cheema openapi` and `cheema --version` | section 5, `.github/workflows/ci.yml`, `tests/test_v105_features.py` |
+
+Tests that need the lifespan's values enter the client: `with TestClient(app) as client: ...`. A client used
+without `with` doesn't run startup or shutdown.
+
+Upgrading your own project from 1.0.4? Read the
+[upgrade notes](https://github.com/pareshpanat/py-cheema-api#upgrading-from-104-or-earlier): apps mounted with
+`app.mount()` now get startup and shutdown, and Starlette-based ones get the full path.
 
 ## 8. Publishing Checklist
 

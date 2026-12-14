@@ -29,6 +29,13 @@ jobs:
       - name: Lint
         run: ruff check .
 
+      - name: Export OpenAPI
+        env:
+          APP_ENV: dev
+        run: |
+          cheema --version
+          cheema openapi --app-dir src cheema_api_sample.main:app --output openapi.json
+
       - name: Test
         env:
           APP_ENV: dev
