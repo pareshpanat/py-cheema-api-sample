@@ -116,7 +116,9 @@ def test_openapi_has_app_metadata_and_parameter_constraints():
     assert params["limit"]["maximum"] == 100
     assert params["offset"]["minimum"] == 0
 
-    item_id = doc["paths"]["/api/v2/items/{item_id:int}"]["get"]["parameters"][0]
+    # py-cheema-api 1.0.6 drops the ":int" converter from OpenAPI paths; 1.0.5 kept it.
+    item_path = doc["paths"].get("/api/v2/items/{item_id}") or doc["paths"]["/api/v2/items/{item_id:int}"]
+    item_id = next(p for p in item_path["get"]["parameters"] if p["name"] == "item_id")
     assert item_id["in"] == "path"
     assert item_id["schema"]["minimum"] == 1
 
