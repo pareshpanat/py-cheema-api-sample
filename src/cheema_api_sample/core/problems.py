@@ -8,3 +8,6 @@ PROBLEM_BASE_URL = "https://example.com/problems"
 
 FORBIDDEN_ITEM_NAME = f"{PROBLEM_BASE_URL}/forbidden-item-name"
 ITEM_NOT_FOUND = f"{PROBLEM_BASE_URL}/item-not-found"
+ORDER_NOT_FOUND = f"{PROBLEM_BASE_URL}/order-not-found"
+ORDER_NOT_CANCELLABLE = f"{PROBLEM_BASE_URL}/order-not-cancellable"
+EXPRESS_NOT_AVAILABLE = f"{PROBLEM_BASE_URL}/express-not-available"

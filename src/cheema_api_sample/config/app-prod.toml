@@ -1,0 +1,7 @@
+# Overrides for APP_ENV=prod.
+
+[database]
+path = "/app/data/sample.db"
+
+[orders]
+keep_cancelled_days = 90

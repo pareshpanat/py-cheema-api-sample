@@ -1,0 +1,10 @@
+{
+  "order": {
+    "status": {
+      "placed": "Passée",
+      "cancelled": "Annulée"
+    },
+    "created": "Commande {id} passée pour {customer}",
+    "count": {"zero": "Aucune commande", "one": "{count} commande", "other": "{count} commandes"}
+  }
+}

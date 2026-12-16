@@ -30,9 +30,10 @@ classifiers = [
 ]
 dependencies = [
   # [server] adds uvicorn for `cheema dev` / `cheema run`; [templates] adds Jinja2 for the HTML pages.
-  # 1.0.5 is needed for Annotated parameters, Path() constraints, `response: Response`,
-  # Cheema(lifespan=...) and the app metadata settings.
-  "py-cheema-api[server,templates]>=1.0.5",
+  # 1.1.0 is needed for the orders sample: config files and profiles, the SQLite database and
+  # migrations, route caching, feature flags, roles, audit, translations, events, resilience,
+  # the actuator and admin dashboard, scheduled jobs and app commands.
+  "py-cheema-api[server,templates]>=1.1.0",
   "uvicorn>=0.30.0",
 ]
 
@@ -68,4 +69,11 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-cheema_api_sample = ["web/templates/*.html", "web/static/*"]
+cheema_api_sample = [
+  "web/templates/*.html",
+  "web/static/*",
+  "config/*.toml",
+  "config/*.txt",
+  "db/migrations/*.sql",
+  "locales/*.json",
+]

@@ -20,3 +20,6 @@ venv/
 .env
 .env.local
 .env.*.local
+
+# Local SQLite databases (orders, audit log, scheduler lock)
+data/
