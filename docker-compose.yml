@@ -10,4 +10,10 @@ services:
       APP_ENV: dev
     ports:
       - "8000:8000"
+    volumes:
+      # Orders, audit log and scheduler lock (SQLite files) survive restarts.
+      - sample-data:/app/data
     restart: unless-stopped
+
+volumes:
+  sample-data:

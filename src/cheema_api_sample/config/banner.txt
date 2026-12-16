@@ -1,0 +1,5 @@
+
+  cheema-api-sample  ${app.title} ${app.version}
+  py-cheema-api ${cheema.version} | Python ${python.version} | profile: ${profiles} | pid ${pid}
+  ready in ${startup.seconds} s | docs /docs | ops /actuator/admin
+

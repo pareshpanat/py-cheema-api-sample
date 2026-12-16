@@ -43,9 +43,8 @@ async def system_info(started_at: StartedAt, cache: AppCache):
     framework = await cache.get_or_set("system:framework", _framework_info, ttl=300)
     return {
         **framework,
-        # Sent as ISO 8601 text: response_model validation in py-cheema-api 1.0.5 accepts a datetime
-        # field as a string, not as a datetime object.
-        "started_at": started_at.isoformat(),
+        # A datetime object is accepted for a datetime field (py-cheema-api 1.0.6 and newer).
+        "started_at": started_at,
         "uptime_seconds": round((datetime.now(UTC) - started_at).total_seconds(), 3),
         "cache": cache.stats(),
     }

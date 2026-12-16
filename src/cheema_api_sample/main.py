@@ -1,4 +1,8 @@
-﻿from cheema import (
+﻿import logging
+import os
+from pathlib import Path
+
+from cheema import (
     Cheema,
     CORSMiddleware,
     CSRFMiddleware,
@@ -19,8 +23,12 @@
 
 from cheema_api_sample.api.v1.routes.advanced import register_websocket_routes
 from cheema_api_sample.api.versions import register_api_versions
+from cheema_api_sample.core.app_config import CONFIG_DIR, SETTINGS_SECTIONS, app_config
 from cheema_api_sample.core.config import settings
+from cheema_api_sample.core.events import register_events
 from cheema_api_sample.core.lifespan import lifespan
+from cheema_api_sample.core.ops import register_ops
+from cheema_api_sample.db.database import MIGRATIONS_DIR, database
 from cheema_api_sample.web.routes import router as web_router
 from cheema_api_sample.web.templating import STATIC_DIR
 
@@ -28,8 +36,19 @@ session_backend = MemorySessionBackend()
 metrics_events: list[tuple[str, int, float]] = []
 
 
+LOCALES_DIR = Path(__file__).resolve().parent / "locales"
+
+
 async def allow_docs(req: Request):
     return req.headers.get("x-docs-token") == settings.DOCS_TOKEN
+
+
+def _banner():
+    # `cheema run` and `cheema dev` set CHEEMA_BANNER=1; tests and plain uvicorn print nothing.
+    # JSON logs keep stdout and stderr machine-readable, so no banner with them either.
+    if os.getenv("CHEEMA_BANNER", "").strip().lower() in {"1", "true", "yes", "on"} and not settings.LOG_FORMAT:
+        return str(CONFIG_DIR / "banner.txt")
+    return False
 
 
 app = Cheema(
@@ -51,15 +70,39 @@ app = Cheema(
     summary="Production-focused REST API starter",
     contact={"name": "API support", "url": "https://example.com/support"},
     license_info={"name": "MIT", "url": "https://opensource.org/license/mit"},
+    # JSON logs with request and trace IDs on every line, plus an access line per request (1.1.0).
+    # Off unless LOG_FORMAT is set (json, datadog, gcp, ...).
+    log_format=settings.LOG_FORMAT,
+    # Startup banner from config/banner.txt (1.1.0).
+    banner=_banner(),
     openapi_tags=[
         {"name": "health", "description": "Liveness checks, served by both API versions"},
         {"name": "items", "description": "Item catalog"},
         {"name": "categories", "description": "Nested category trees (v2)"},
         {"name": "system", "description": "Framework version, uptime and cache stats (v2)"},
+        {"name": "orders", "description": "Orders stored in SQLite (v2)"},
         {"name": "advanced", "description": "Auth, streaming, negotiation and other framework features (v1)"},
     ],
 )
 
+# Config files and typed settings (1.1.0): config/app.toml + config/app-<APP_ENV>.toml, checked at startup.
+app.add_config(app_config)
+for settings_class, section in SETTINGS_SECTIONS.items():
+    app.add_settings(settings_class, section, strict=True)
+
+# SQLite database, opened at startup, with versioned migrations applied before anything else starts.
+app.add_database(database)
+app.add_migrations(MIGRATIONS_DIR, run_at_startup=True)
+
+# Messages in English, French and Spanish, picked from ?lang=, a `lang` cookie or Accept-Language.
+app.add_translations(LOCALES_DIR, default="en")
+
+# Feature flags; the [features] table in config/app*.toml and FEATURE_* variables set their values.
+app.features.define("order-export", description="GET /api/v2/orders/export", default=True)
+app.features.define("express-shipping", description="Express shipping for new orders")
+
+register_events(app)
+register_ops(app)
 register_api_versions(app)
 register_websocket_routes(app, f"{settings.API_V1_PREFIX}/advanced")
 
@@ -71,13 +114,18 @@ app.add_status_route(auth=allow_docs)
 
 app.use_asgi(RequestIDMiddleware())
 app.use_asgi(ProxyHeadersMiddleware())
-app.use_asgi(
-    StructuredLoggingMiddleware(
-        lambda e: print(
-            f"[{e.scope_type}] {e.method} {e.route} -> {e.status_code} ({e.duration_ms:.2f}ms rid={e.request_id})"
+if settings.LOG_FORMAT:
+    # Cheema writes its own access line with log_format set, so keep uvicorn's to warnings and up
+    # (one line per request) and skip the plain-text lines below.
+    logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+else:
+    app.use_asgi(
+        StructuredLoggingMiddleware(
+            lambda e: print(
+                f"[{e.scope_type}] {e.method} {e.route} -> {e.status_code} ({e.duration_ms:.2f}ms rid={e.request_id})"
+            )
         )
     )
-)
 app.use_asgi(MetricsMiddleware([lambda e: metrics_events.append((e.route, e.status_code, round(e.duration_ms, 2)))]))
 app.use_asgi(PrometheusMiddleware(endpoint="/metrics"))
 app.use_asgi(

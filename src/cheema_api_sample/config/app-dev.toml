@@ -1,0 +1,8 @@
+# Overrides for APP_ENV=dev.
+
+[orders]
+cleanup_every_minutes = 5
+summary_cache_seconds = 5
+
+[features]
+express-shipping = { enabled = true, rollout = 100 }

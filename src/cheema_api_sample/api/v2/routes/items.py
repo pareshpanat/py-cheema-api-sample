@@ -10,7 +10,7 @@ from cheema_api_sample.services.item_service import item_service
 
 router = APIRouter(prefix="/items", tags=["items"])
 
-# Annotated style (py-cheema-api 1.0.5), as in FastAPI. Constraints such as ge/le return 422 when
+# Annotated parameters (py-cheema-api 1.0.5). Constraints such as ge/le return 422 when
 # broken and appear in the OpenAPI schema. The aliases can be reused by any endpoint.
 ItemId = Annotated[int, Path(ge=1, description="Item id")]
 Limit = Annotated[int, Query(ge=1, le=100, description="Max items to return")]

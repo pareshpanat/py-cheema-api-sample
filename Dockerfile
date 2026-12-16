@@ -22,7 +22,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN useradd --create-home --uid 10001 appuser
+RUN useradd --create-home --uid 10001 appuser && \
+    mkdir -p /app/data && chown appuser:appuser /app/data
+
+# The SQLite databases (orders, audit log, scheduler lock) live in /app/data.
+# Mount a volume there to keep them across container restarts.
+VOLUME ["/app/data"]
 
 COPY --from=builder /wheels /wheels
 RUN pip install /wheels/* && rm -rf /wheels

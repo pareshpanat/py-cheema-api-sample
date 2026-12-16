@@ -1,0 +1,35 @@
+# Settings read with py-cheema-api's config loader (1.1.0): this file holds the defaults and
+# app-<APP_ENV>.toml overrides them. Any key can be overridden with an APP_ variable, where "__"
+# separates levels: APP_DATABASE__PATH=/tmp/orders.db sets database.path.
+# The variables in .env.<APP_ENV> (secrets, hosts, docs) are still read by core/config.py.
+
+[database]
+# SQLite file for orders, the scheduler lock and the audit log. Its folder is created at startup.
+path = "data/sample.db"
+
+[orders]
+# Cancelled orders older than this many days are removed by the scheduled cleanup job.
+keep_cancelled_days = 30
+# How often the cleanup job runs.
+cleanup_every_minutes = 60
+# Seconds that GET /api/v2/orders/summary is served from the route cache.
+summary_cache_seconds = 30
+
+[shipping]
+# Calls to the (pretend) carrier: each try gets this long, and this many tries in all.
+timeout = "2s"
+attempts = 3
+# The circuit opens after this many failed calls in a row and tries again after reset_after.
+failure_threshold = 5
+reset_after = "30s"
+# At most this many reports are built at once; more answer 503.
+max_concurrent_reports = 4
+
+[ops]
+# Header that unlocks the actuator endpoints and the admin dashboard (value: OPS_TOKEN, or DOCS_TOKEN).
+token_header = "x-ops-token"
+
+# Feature flags. Change one without a deploy: FEATURE_ORDER_EXPORT=off, or POST /actuator/features/order-export.
+[features]
+order-export = true
+express-shipping = { enabled = true, rollout = 25 }

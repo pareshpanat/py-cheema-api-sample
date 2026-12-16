@@ -9,13 +9,16 @@ Use this repository as a template for building and publishing your own API servi
 - auth examples (API key, bearer, JWT, OAuth2)
 - API versioning (`/api/v1` deprecated next to `/api/v2`) with `Deprecation`/`Sunset`/`Link` headers
 - RFC 9457 problem-details errors (`application/problem+json`)
-- FastAPI-style `Annotated` parameters and dependencies, with `Path()`/`Query()` constraints
+- `Annotated` parameters and dependencies, with `Path()`/`Query()` constraints
 - startup and shutdown in one `lifespan` context manager
+- an orders service on SQLite with migrations, config files and profiles, route caching, feature flags,
+  roles, an audit log, translations, events, retries and a circuit breaker, scheduled jobs and app commands
+- ops endpoints and an admin dashboard under `/actuator`
 - HTML pages with Jinja2 templates, static files and `url_for()` links
 - `cheema dev` / `cheema run` to serve the app
 - API tests + lint-ready setup for CI
 
-Requires **py-cheema-api 1.0.5** or newer, installed from PyPI. Python 3.11 to 3.15.
+Requires **py-cheema-api 1.1.0** or newer, installed from PyPI. Python 3.11 to 3.15.
 
 ## 1. Quick Start
 
@@ -61,10 +64,17 @@ src/cheema_api_sample/
   api/v2/routes/      # v2 HTTP endpoints (paged items, lookup, Location header, category tree, system info)
   api/versions.py     # app.include_version() for v1 and v2
   core/config.py      # env/config loading and validation
+  core/app_config.py  # config/app*.toml loaded with profiles, bound to typed settings classes
+  core/events.py      # app.on()/app.emit() listeners and the broadcast channel for live order events
+  core/ops.py         # audit log, actuator + admin dashboard, scheduled job, startup hook, app commands
+  core/security.py    # JWT staff login and the admin > staff > viewer role hierarchy
   core/lifespan.py    # startup/shutdown: values shared through app.state
   core/problems.py    # problem type URIs for RFC 9457 errors
+  config/             # app.toml, app-dev.toml, app-prod.toml and banner.txt
+  db/                 # SQLite database and versioned SQL migrations (db/migrations/V001__*.sql)
+  locales/            # en/fr/es translations for the orders endpoints
   schemas/            # request/response models
-  services/           # business logic layer
+  services/           # business logic layer (orders, a stand-in shipping carrier)
   web/                # HTML pages: Jinja2 templates, static files, page routes
   main.py             # app setup + middleware + router mounting
 tests/
@@ -86,9 +96,22 @@ Important variables:
 - `API_V1_DEPRECATED_ON`, `API_V1_SUNSET_ON` (ISO dates) and `API_V1_MIGRATION_URL`: mark v1 deprecated;
   leave empty to serve v1 as a normal version (the default in `.env.prod`)
 - `PROBLEM_DETAILS`: `true` (default) for RFC 9457 errors, `false` for the `{"error": ..., "detail": ...}` shape
+- `OPS_TOKEN`: the `x-ops-token` header value that opens the `/actuator` endpoints and the admin dashboard
+- `LOG_FORMAT`: empty for plain logs, or `json` (the default in `.env.prod`), `datadog`, `gcp` or another preset for one JSON
+  line per log record, access lines included
+- `BROADCAST_URL`: `memory://` (default) keeps live order events in one process; use `redis://host:6379/0`
+  (`pip install "py-cheema-api[redis]"`) to share them across workers
+
+App settings in `src/cheema_api_sample/config/`:
+- `app.toml` holds the database path, order and shipping settings, the ops header and feature flags
+- `app-dev.toml` and `app-prod.toml` are profiles layered on top, picked by `APP_ENV`
+- any key can be overridden with an `APP_` environment variable, `__` between levels:
+  `APP_ORDERS__KEEP_CANCELLED_DAYS=7`, `APP_DATABASE__PATH=/var/lib/sample/sample.db`
+- each section is bound to a frozen dataclass at startup (`app.add_settings(..., strict=True)`),
+  so a misspelled key or a wrong type stops the app with a clear message
 
 Production safety:
-- if `APP_ENV=prod`, startup fails when secrets are weak/default
+- if `APP_ENV=prod`, startup fails when secrets (including `OPS_TOKEN`) are weak/default
 - docs/OpenAPI are disabled by default in production (`ENABLE_DOCS=false`)
 
 ## 4. Run for Production
@@ -108,6 +131,7 @@ Recommended deployment pattern:
 - terminate TLS at the edge
 - pass trusted proxy headers
 - use a real session backend instead of in-memory storage
+- keep the `data/` folder (SQLite databases) on a persistent volume, or switch to `PostgresDatabase`
 
 ## 5. Quality Checks
 
@@ -152,6 +176,22 @@ Advanced examples:
 - `GET /api/v1/advanced/secure/jwt`
 - `WS /api/v1/advanced/ws/{name}`
 - `GET /metrics`
+
+Orders (py-cheema-api 1.1.0; `POST` calls need the `x-csrf-token` header, as the other forms do):
+- `GET /api/v2/orders/` and `POST /api/v2/orders/` — list and place orders (`201` with a `Location` header)
+- `GET /api/v2/orders/{order_id}` — one order; `status_text` follows `Accept-Language` (en, fr, es)
+- `POST /api/v2/orders/{order_id}/cancel` — needs a staff JWT (`Authorization: Bearer ...` with a `staff` or `admin` role)
+- `GET /api/v2/orders/summary` — cached for 30 seconds (5 in dev), with an `ETag`; placing or cancelling an order clears it
+- `GET /api/v2/orders/export?format=csv` — CSV, JSON, NDJSON or XLSX download, behind the `order-export` feature flag
+- `GET /api/v2/orders/{order_id}/shipping-quote` — calls the stand-in carrier with a timeout, retries and a circuit breaker
+- `GET /api/v2/orders/events` — server-sent events for every order placed or cancelled
+- `GET /api/v2/orders/settings` — the order settings bound from `config/app.toml`
+
+Ops (`/actuator`):
+- `GET /actuator/health` — public, for load balancers; `/actuator/health/liveness` and `/readiness` too
+- `GET /actuator/admin` — admin dashboard; it asks for the ops token and reads everything below with it
+- `info`, `metrics`, `prometheus`, `loggers`, `env` (secrets masked), `mappings`, `startup`, `scheduledtasks`,
+  `circuitbreakers`, `features`, `auditevents`, `migrations`, `threaddump` — all need the `x-ops-token` header
 
 ## 7. py-cheema-api 1.0.3 Features in This Sample
 
@@ -221,10 +261,50 @@ Upgrading your own project from 1.0.4? Read the
 [upgrade notes](https://github.com/pareshpanat/py-cheema-api#upgrading-from-104-or-earlier): apps mounted with
 `app.mount()` now get startup and shutdown, and Starlette-based ones get the full path.
 
+### New in py-cheema-api 1.1.0
+
+The orders service (`api/v2/routes/orders.py`) shows most of 1.1.0 working together. None of it needs another
+server: the database, audit log and scheduler lock are SQLite files in `data/`.
+
+| Feature | Where to look |
+|---|---|
+| Config files with profiles, `APP_` overrides and typed settings (`load_config`, `app.add_config`, `app.add_settings`, `use_settings`) | `config/`, `core/app_config.py`, `main.py`, `GET /api/v2/orders/settings` |
+| SQLite database with pooled connections and transactions (`SQLiteDatabase`, `use_database(transaction=True)`) | `db/database.py`, `services/order_service.py` |
+| SQL migrations run at startup, with down scripts (`app.add_migrations`, `cheema migrate status`) | `db/migrations/`, `main.py` |
+| Route caching with tags and an `ETag` (`RouteCache`, `app.cache.invalidate`) | `order_summary` and `create_order` in `api/v2/routes/orders.py` |
+| File exports (`table_response`: CSV, JSON, NDJSON, XLSX) | `export_orders` in `api/v2/routes/orders.py` |
+| Feature flags from config, with a percentage rollout (`require_feature`, `app.features`) | `[features]` in `config/app.toml`, `export_orders`, `create_order` |
+| JWT roles with a hierarchy (`jwt_auth`, `require_roles`, `RoleHierarchy`) | `core/security.py`, `cancel_order` |
+| Audit log in SQLite and the log (`AuditLog`, `app.audit`) | `core/ops.py`, `create_order`, `cancel_order`, `GET /actuator/auditevents` |
+| Translations with plurals (`app.add_translations`, `use_translator`) | `locales/`, `get_order`, `list_orders` |
+| Events and live updates (`app.on`, `app.emit`, `Broadcast`, `broadcast.sse`) | `core/events.py`, `GET /api/v2/orders/events` |
+| Timeout, retry, circuit breaker and bulkhead decorators | `services/carrier.py`, `shipping_quote`, `order_summary` |
+| Actuator endpoints and the admin dashboard (`app.add_actuator`) | `core/ops.py`, `/actuator/admin` |
+| Scheduled jobs with a lock, so only one worker runs each (`Scheduler`, `SQLiteLock`, `app.every`) | `purge_cancelled_orders` in `core/ops.py` |
+| Startup banner, `after_startup` hook and app commands (`@app.command`) | `config/banner.txt`, `core/ops.py` |
+| Structured access logs (`Cheema(log_format="json")`) | `LOG_FORMAT` in `.env.prod`, `main.py` |
+
+App commands run with the app's database and settings:
+
+```powershell
+cheema cmd --app-dir src --app cheema_api_sample.main:app seed-orders --count 25 --customer demo
+cheema cmd --app-dir src --app cheema_api_sample.main:app purge-orders --days 7
+cheema migrate status --app-dir src --app cheema_api_sample.main:app
+```
+
+The shipping carrier in `services/carrier.py` is a stand-in that can be told to fail or slow down, so the
+tests can show retries, timeouts and the circuit breaker opening. Replace it with your real carrier client and
+keep the decorators.
+
+Upgrading your own project from 1.0.6? Read the
+[upgrade notes](https://github.com/pareshpanat/py-cheema-api#upgrading-from-106). In this sample the
+only change was the access log: with `log_format` set, py-cheema-api writes its own line per request, so
+`main.py` quiets uvicorn's access log and skips the sample's own print line.
+
 ## 8. Publishing Checklist
 
 - Update `pyproject.toml` project metadata and repository URLs
-- Replace placeholder secrets in `.env.prod`
+- Replace placeholder secrets in `.env.prod`, including `OPS_TOKEN`
 - Confirm `ALLOWED_HOSTS` and `CORS_ALLOW_ORIGINS` for your domains
 - Add your license year/owner in `LICENSE`
 - Enable branch protection and CI required checks in GitHub

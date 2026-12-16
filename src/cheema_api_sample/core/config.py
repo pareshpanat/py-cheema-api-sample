@@ -47,7 +47,9 @@ def _is_prod_env(app_env: str) -> bool:
     return app_env.strip().lower() in {"prod", "production"}
 
 
-def _validate_production_secrets(app_env: str, session_secret: str, jwt_secret: str, docs_token: str) -> None:
+def _validate_production_secrets(
+    app_env: str, session_secret: str, jwt_secret: str, docs_token: str, ops_token: str
+) -> None:
     if not _is_prod_env(app_env):
         return
 
@@ -59,10 +61,13 @@ def _validate_production_secrets(app_env: str, session_secret: str, jwt_secret: 
         "dev-session-secret",
         "dev-secret",
         "demo-docs",
+        "replace-ops-token",
+        "demo-ops",
     }
-    if session_secret in weak_values or jwt_secret in weak_values or docs_token in weak_values:
+    if any(value in weak_values for value in (session_secret, jwt_secret, docs_token, ops_token)):
         raise RuntimeError(
-            "Production settings are unsafe. Configure strong SESSION_SECRET, JWT_SECRET, and DOCS_TOKEN values."
+            "Production settings are unsafe. "
+            "Configure strong SESSION_SECRET, JWT_SECRET, DOCS_TOKEN and OPS_TOKEN values."
         )
 
 
@@ -88,12 +93,14 @@ class Settings:
     SESSION_SECRET: str
     JWT_SECRET: str
     DOCS_TOKEN: str
+    OPS_TOKEN: str
     ALLOWED_HOSTS: list[str]
     CORS_ALLOW_ORIGINS: list[str]
     ENABLE_HTTPS_REDIRECT: bool
     ENABLE_DOCS: bool
     COOKIE_HTTPS_ONLY: bool
     PROBLEM_DETAILS: bool
+    LOG_FORMAT: str | None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -102,7 +109,8 @@ class Settings:
         session_secret = os.getenv("SESSION_SECRET", "dev-session-secret")
         jwt_secret = os.getenv("JWT_SECRET", "dev-secret")
         docs_token = os.getenv("DOCS_TOKEN", "demo-docs")
-        _validate_production_secrets(app_env, session_secret, jwt_secret, docs_token)
+        ops_token = os.getenv("OPS_TOKEN", "demo-ops")
+        _validate_production_secrets(app_env, session_secret, jwt_secret, docs_token, ops_token)
 
         return cls(
             APP_NAME=os.getenv("APP_NAME", "Cheema API Sample"),
@@ -121,12 +129,14 @@ class Settings:
             SESSION_SECRET=session_secret,
             JWT_SECRET=jwt_secret,
             DOCS_TOKEN=docs_token,
+            OPS_TOKEN=ops_token,
             ALLOWED_HOSTS=_split_csv(os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost,testserver")),
             CORS_ALLOW_ORIGINS=_split_csv(os.getenv("CORS_ALLOW_ORIGINS", "http://localhost:3000")),
             ENABLE_HTTPS_REDIRECT=_to_bool(os.getenv("ENABLE_HTTPS_REDIRECT"), default=False),
             ENABLE_DOCS=_to_bool(os.getenv("ENABLE_DOCS"), default=not is_prod),
             COOKIE_HTTPS_ONLY=_to_bool(os.getenv("COOKIE_HTTPS_ONLY"), default=is_prod),
             PROBLEM_DETAILS=_to_bool(os.getenv("PROBLEM_DETAILS"), default=True),
+            LOG_FORMAT=os.getenv("LOG_FORMAT", "").strip().lower() or None,
         )
 
 
