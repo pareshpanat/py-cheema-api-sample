@@ -152,7 +152,8 @@ app.use_asgi(
 app.use_asgi(CSRFMiddleware(cookie_name="cheema_csrf", same_site="Lax", https_only=settings.COOKIE_HTTPS_ONLY))
 
 if settings.ENABLE_HTTPS_REDIRECT:
-    app.use_asgi(HTTPSRedirectMiddleware())
+    # Redirect only to our own hosts, so a forged Host header can't send people to another site.
+    app.use_asgi(HTTPSRedirectMiddleware(allowed_hosts=settings.ALLOWED_HOSTS))
 
 app.set_openapi_extension("x-sample", {"name": "cheema-api-sample", "environment": settings.APP_ENV})
 

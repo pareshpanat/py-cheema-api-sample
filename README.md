@@ -18,7 +18,7 @@ Use this repository as a template for building and publishing your own API servi
 - `cheema dev` / `cheema run` to serve the app
 - API tests + lint-ready setup for CI
 
-Requires **py-cheema-api 1.1.0** or newer, installed from PyPI. Python 3.11 to 3.15.
+Requires **py-cheema-api 1.1.1** or newer, installed from PyPI. Python 3.11 to 3.15.
 
 ## 1. Quick Start
 
@@ -300,6 +300,23 @@ Upgrading your own project from 1.0.6? Read the
 [upgrade notes](https://github.com/pareshpanat/py-cheema-api#upgrading-from-106). In this sample the
 only change was the access log: with `log_format` set, py-cheema-api writes its own line per request, so
 `main.py` quiets uvicorn's access log and skips the sample's own print line.
+
+### New in py-cheema-api 1.1.1
+
+1.1.1 is a security release. The sample ran on it unchanged; it now also passes `allowed_hosts` to the HTTPS
+redirect, and `tests/test_v111_features.py` shows the new defaults working here.
+
+| What changed in 1.1.1 | What it means for this sample |
+|---|---|
+| A JWT with no `exp` claim gets a 401 | Issue staff tokens with an expiry, as `make_token()` in the tests does. `cancel_order` refuses a token without one |
+| CSV exports put a `'` in front of cells that start with `=`, `+`, `-` or `@` | `GET /api/v2/orders/export?format=csv` writes a customer named `=1+2` as `'=1+2`, so a spreadsheet won't run it. JSON and NDJSON keep the value as sent |
+| `CORSMiddleware(allow_credentials=True)` stops at startup with `allow_origins` set to `["*"]` | Keep `CORS_ALLOW_ORIGINS` a list of your own origins; `*` now fails at startup |
+| Session cookies made by 1.1.0 aren't accepted | People signed in through `/api/v1/advanced/session/login` sign in again once |
+| `HTTPSRedirectMiddleware` answers a malformed `Host` with a 400 and takes `allowed_hosts` | `main.py` passes `ALLOWED_HOSTS`, so the redirect only goes to your own hosts |
+| The `/docs` and `/redoc` pages load pinned Swagger UI and ReDoc versions | Nothing to change |
+
+Upgrading your own project from 1.1.0? Read the
+[upgrade notes](https://github.com/pareshpanat/py-cheema-api#upgrading-from-110).
 
 ## 8. Publishing Checklist
 
