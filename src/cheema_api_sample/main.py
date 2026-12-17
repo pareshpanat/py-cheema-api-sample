@@ -14,6 +14,7 @@ from cheema import (
     ProblemDetailsResponse,
     PrometheusMiddleware,
     ProxyHeadersMiddleware,
+    RateLimitMiddleware,
     Request,
     RequestIDMiddleware,
     SessionMiddleware,
@@ -22,13 +23,22 @@ from cheema import (
 )
 
 from cheema_api_sample.api.v1.routes.advanced import register_websocket_routes
+from cheema_api_sample.api.v2.routes.orders import register_order_websocket
 from cheema_api_sample.api.versions import register_api_versions
-from cheema_api_sample.core.app_config import CONFIG_DIR, SETTINGS_SECTIONS, app_config
+from cheema_api_sample.core.app_config import (
+    CONFIG_DIR,
+    SETTINGS_SECTIONS,
+    app_config,
+    limit_settings,
+    upload_settings,
+)
 from cheema_api_sample.core.config import settings
 from cheema_api_sample.core.events import register_events
+from cheema_api_sample.core.jobs import jobs, register_jobs
 from cheema_api_sample.core.lifespan import lifespan
 from cheema_api_sample.core.ops import register_ops
 from cheema_api_sample.db.database import MIGRATIONS_DIR, database
+from cheema_api_sample.services.carrier import carrier_breaker
 from cheema_api_sample.web.routes import router as web_router
 from cheema_api_sample.web.templating import STATIC_DIR
 
@@ -52,6 +62,14 @@ def _banner():
 
 
 app = Cheema(
+    # Production limits, from [limits] and [uploads] in config/app.toml. A handler that runs longer
+    # than request_timeout answers 408, a body over max_body_bytes 413, and past max_concurrency
+    # requests wait their turn. A multipart file over multipart_max_file_size answers 413 too.
+    request_timeout=limit_settings.request_timeout.total_seconds(),
+    max_body_bytes=limit_settings.max_body_kb * 1024,
+    max_concurrency=limit_settings.max_concurrency,
+    multipart_max_file_size=upload_settings.max_file_kb * 1024,
+    multipart_max_part_size=upload_settings.max_file_kb * 1024,
     title=settings.APP_NAME,
     version=settings.VERSION,
     redirect_slashes=True,
@@ -81,6 +99,7 @@ app = Cheema(
         {"name": "categories", "description": "Nested category trees (v2)"},
         {"name": "system", "description": "Framework version, uptime and cache stats (v2)"},
         {"name": "orders", "description": "Orders stored in SQLite (v2)"},
+        {"name": "files", "description": "File uploads and resumable downloads (v2)"},
         {"name": "advanced", "description": "Auth, streaming, negotiation and other framework features (v1)"},
     ],
 )
@@ -103,8 +122,10 @@ app.features.define("express-shipping", description="Express shipping for new or
 
 register_events(app)
 register_ops(app)
+register_jobs(app)
 register_api_versions(app)
 register_websocket_routes(app, f"{settings.API_V1_PREFIX}/advanced")
+register_order_websocket(app, f"{settings.API_V2_PREFIX}/orders/live")
 
 # HTML pages (Jinja2 templates) and their static files; templates link to both with url_for().
 app.include_router(web_router)
@@ -112,8 +133,24 @@ app.mount_static("/static", str(STATIC_DIR), name="static")
 
 app.add_status_route(auth=allow_docs)
 
+
+async def jobs_ready():
+    await jobs.counts()  # raises if the job store can't be read
+    return True
+
+
+# GET /ready for a load balancer or Kubernetes readiness probe: 200 when the database answers and
+# every check passes, 503 otherwise. Liveness stays at /api/v1/health/.
+app.add_readiness_route(
+    "/ready",
+    extra_checks={"jobs": jobs_ready, "carrier": lambda: carrier_breaker.state != "open"},
+)
+
 app.use_asgi(RequestIDMiddleware())
 app.use_asgi(ProxyHeadersMiddleware())
+# Per client IP and path ([limits] requests_per_minute); over the limit answers 429 with Retry-After.
+# It runs after ProxyHeadersMiddleware, so behind a proxy it counts the real client address.
+app.use_asgi(RateLimitMiddleware(max_requests=limit_settings.requests_per_minute, window_seconds=60))
 if settings.LOG_FORMAT:
     # Cheema writes its own access line with log_format set, so keep uvicorn's to warnings and up
     # (one line per request) and skip the plain-text lines below.
@@ -152,7 +189,8 @@ app.use_asgi(
 app.use_asgi(CSRFMiddleware(cookie_name="cheema_csrf", same_site="Lax", https_only=settings.COOKIE_HTTPS_ONLY))
 
 if settings.ENABLE_HTTPS_REDIRECT:
-    app.use_asgi(HTTPSRedirectMiddleware())
+    # Redirect only to our own hosts, so a forged Host header can't send people to another site.
+    app.use_asgi(HTTPSRedirectMiddleware(allowed_hosts=settings.ALLOWED_HOSTS))
 
 app.set_openapi_extension("x-sample", {"name": "cheema-api-sample", "environment": settings.APP_ENV})
 

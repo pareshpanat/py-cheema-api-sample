@@ -5,3 +5,6 @@ path = "/app/data/sample.db"
 
 [orders]
 keep_cancelled_days = 90
+
+[uploads]
+folder = "/app/data/uploads"

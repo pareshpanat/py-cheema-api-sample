@@ -27,7 +27,7 @@ from cheema import (
 
 from cheema_api_sample.core.app_config import ops_settings, order_settings
 from cheema_api_sample.core.config import settings
-from cheema_api_sample.db.database import DATABASE_PATH, database
+from cheema_api_sample.db.database import database, sibling_file
 from cheema_api_sample.services import order_service
 from cheema_api_sample.services.carrier import carrier_breaker
 
@@ -65,14 +65,8 @@ def carrier_health() -> dict:
     }
 
 
-def _sibling_file(suffix: str) -> str:
-    if str(DATABASE_PATH) == ":memory:":
-        return f"sample{suffix}"
-    return str(DATABASE_PATH.with_name(DATABASE_PATH.stem + suffix))
-
-
 def register_ops(app: Cheema) -> None:
-    app.use_audit(AuditLog([SQLiteAuditSink(_sibling_file("-audit.db")), LoggingAuditSink()]))
+    app.use_audit(AuditLog([SQLiteAuditSink(sibling_file("-audit.db")), LoggingAuditSink()]))
 
     app.add_actuator(
         "/actuator",
@@ -82,7 +76,7 @@ def register_ops(app: Cheema) -> None:
         health_checks={"carrier": carrier_health},
     )
 
-    app.add_scheduler(Scheduler(lock=SQLiteLock(_sibling_file("-scheduler.db"))))
+    app.add_scheduler(Scheduler(lock=SQLiteLock(sibling_file("-scheduler.db"))))
 
     @app.every(minutes=order_settings.cleanup_every_minutes, jitter=10, timeout=60, name="purge-cancelled-orders")
     async def purge_cancelled_orders():

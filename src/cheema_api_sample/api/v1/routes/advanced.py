@@ -63,7 +63,8 @@ oauth_client_dep = oauth2_client_credentials(
     scopes={"write:metrics": "Write metrics"},
     secret=settings.JWT_SECRET,
 )
-ws_token_dep = websocket_token_auth("token")
+# auto_error=False: no token gives None, and the route closes with 1008 instead of raising.
+ws_token_dep = websocket_token_auth("token", auto_error=False)
 
 
 async def get_user_agent(req: Request):
@@ -283,6 +284,9 @@ def register_websocket_routes(app: Cheema, base_path: str) -> None:
 
     @app.websocket(f"{base_path}/ws-secure")
     async def secure_chat(ws: WebSocket, token=Depends(ws_token_dep)):
+        if not token:
+            await ws.close(1008)
+            return
         await ws.accept()
         await ws.send_text(f"token:{token}")
         await ws.close()

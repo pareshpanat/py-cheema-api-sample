@@ -4,5 +4,9 @@
 cleanup_every_minutes = 5
 summary_cache_seconds = 5
 
+[limits]
+# Generous in development, so test runs and reloads don't trip it.
+requests_per_minute = 600
+
 [features]
 express-shipping = { enabled = true, rollout = 100 }
