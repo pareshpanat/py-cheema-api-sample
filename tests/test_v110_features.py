@@ -97,8 +97,8 @@ def test_app_variables_override_files_and_bad_values_are_reported(monkeypatch):
 
 def test_migrations_ran_at_startup(client):
     body = client.get("/actuator/migrations", headers=OPS).json()
-    assert body["current_version"] == 2
-    assert [m["name"] for m in body["migrations"]] == ["create_orders", "add_shipping_method"]
+    assert body["current_version"] == 3
+    assert [m["name"] for m in body["migrations"]] == ["create_orders", "add_shipping_method", "create_receipts"]
     assert all(m["state"] == "applied" and m["reversible"] for m in body["migrations"])
 
 

@@ -61,11 +61,13 @@ API docs (dev): `http://127.0.0.1:8000/docs`
 ```text
 src/cheema_api_sample/
   api/v1/routes/      # v1 HTTP endpoints (health, items, advanced)
-  api/v2/routes/      # v2 HTTP endpoints (paged items, lookup, Location header, category tree, system info)
+  api/v2/routes/      # v2 HTTP endpoints (paged items, lookup, Location header, category tree, system info,
+                      # orders, file uploads)
   api/versions.py     # app.include_version() for v1 and v2
   core/config.py      # env/config loading and validation
   core/app_config.py  # config/app*.toml loaded with profiles, bound to typed settings classes
   core/events.py      # app.on()/app.emit() listeners and the broadcast channel for live order events
+  core/jobs.py        # durable job queue (order receipts) and the daily cron job
   core/ops.py         # audit log, actuator + admin dashboard, scheduled job, startup hook, app commands
   core/security.py    # JWT staff login and the admin > staff > viewer role hierarchy
   core/lifespan.py    # startup/shutdown: values shared through app.state
@@ -103,7 +105,9 @@ Important variables:
   (`pip install "py-cheema-api[redis]"`) to share them across workers
 
 App settings in `src/cheema_api_sample/config/`:
-- `app.toml` holds the database path, order and shipping settings, the ops header and feature flags
+- `app.toml` holds the database path, order and shipping settings, the ops header and feature flags, plus
+  `[limits]` (request timeout, body size, concurrency, requests per minute), `[uploads]` (folder, size and
+  allowed types), `[jobs]` (workers, receipt retries) and `[reports]` (when the daily report runs)
 - `app-dev.toml` and `app-prod.toml` are profiles layered on top, picked by `APP_ENV`
 - any key can be overridden with an `APP_` environment variable, `__` between levels:
   `APP_ORDERS__KEEP_CANCELLED_DAYS=7`, `APP_DATABASE__PATH=/var/lib/sample/sample.db`
@@ -131,7 +135,21 @@ Recommended deployment pattern:
 - terminate TLS at the edge
 - pass trusted proxy headers
 - use a real session backend instead of in-memory storage
-- keep the `data/` folder (SQLite databases) on a persistent volume, or switch to `PostgresDatabase`
+- keep the `data/` folder (SQLite databases and uploaded files) on a persistent volume, or switch to `PostgresDatabase`
+- point a readiness probe at `GET /ready`: 503 while the database, the job store or the carrier is unavailable
+  (with `ENABLE_HTTPS_REDIRECT=true`, have the probe send `X-Forwarded-Proto: https`; a 307 counts as ready)
+- tune `[limits]` in `config/app.toml`: a slow handler answers 408, a large body 413, too many requests 429
+
+Background jobs run inside the web process by default. To run them on their own, set
+`APP_JOBS__WORKERS_IN_APP=false` for the web process and start a worker next to it:
+
+```powershell
+cheema worker --app-dir src cheema_api_sample.main:app
+cheema worker --app-dir src cheema_api_sample.main:app --burst   # run what is due, then exit
+```
+
+The worker also runs the scheduled jobs (the cleanup and the daily report); a SQLite lock stops two
+processes running the same one.
 
 ## 5. Quality Checks
 
@@ -174,7 +192,9 @@ Advanced examples:
 - `GET /api/v1/advanced/sse`
 - `POST /api/v1/advanced/users`
 - `GET /api/v1/advanced/secure/jwt`
-- `WS /api/v1/advanced/ws/{name}`
+- `WS /api/v1/advanced/ws/{name}` — echo with the `chat.v1` / `json.v1` subprotocols
+- `WS /api/v1/advanced/ws-secure?token=...` — closes with 1008 when the token is missing
+- `WS /api/v1/advanced/ws/room/{room}` — messages reach everyone in the room
 - `GET /metrics`
 
 Orders (py-cheema-api 1.1.0; `POST` calls need the `x-csrf-token` header, as the other forms do):
@@ -186,6 +206,16 @@ Orders (py-cheema-api 1.1.0; `POST` calls need the `x-csrf-token` header, as the
 - `GET /api/v2/orders/{order_id}/shipping-quote` — calls the stand-in carrier with a timeout, retries and a circuit breaker
 - `GET /api/v2/orders/events` — server-sent events for every order placed or cancelled
 - `GET /api/v2/orders/settings` — the order settings bound from `config/app.toml`
+- `GET /api/v2/orders/{order_id}/receipt` — the receipt a background job writes for each new order; 404 until it has run
+- `GET /api/v2/orders/report?days=7` — daily sales; needs a JWT whose `scope` claim includes `orders:report`
+- `WS /api/v2/orders/live?token=<JWT>` — order events as JSON; closes with 1008 when the token is missing, expired or invalid
+
+Files (staff JWT and `x-csrf-token` needed):
+- `POST /api/v2/files/` — multipart upload (`file` and an optional `note`); 413 over `[uploads] max_file_kb`, 415 for other types
+- `GET /api/v2/files/{file_id}` — download with `ETag` and `Range` support (206), so a broken download can resume
+
+Readiness:
+- `GET /ready` — 200 when the database, the job store and the carrier circuit are fine, 503 otherwise
 
 Ops (`/actuator`):
 - `GET /actuator/health` — public, for load balancers; `/actuator/health/liveness` and `/readiness` too
@@ -317,6 +347,32 @@ redirect, and `tests/test_v111_features.py` shows the new defaults working here.
 
 Upgrading your own project from 1.1.0? Read the
 [upgrade notes](https://github.com/pareshpanat/py-cheema-api#upgrading-from-110).
+
+### Uploads, background jobs, scopes and limits
+
+These use features py-cheema-api already had that the sample didn't show before.
+
+| Feature | Where to look |
+|---|---|
+| File uploads: `UploadFile = File()`, `Form()`, size limits (`multipart_max_file_size`) | `api/v2/routes/files.py`, `[uploads]` in `config/app.toml`, `tests/test_files.py` |
+| Downloads with `FileResponse`: `ETag`, `Accept-Ranges`, `206` for `Range` | `GET /api/v2/files/{file_id}` |
+| Durable jobs: `JobQueue(SQLiteJobStore(...))`, `RetryPolicy`, idempotency keys, `app.add_job_queue()` | `core/jobs.py`; each order queues a `send_receipt` job, `tests/test_jobs.py` |
+| `cheema worker` and `--burst` | Section 4; `test_cheema_worker_runs_the_jobs_when_the_app_does_not` |
+| Cron jobs: `@app.cron("0 2 * * *", timezone="UTC")` | `daily-sales-report` in `core/jobs.py`, `[reports]` in `config/app.toml` |
+| Scope checks: `require_scopes("orders:report", user=staff_auth)` | `GET /api/v2/orders/report`, `tests/test_scopes_websockets.py` |
+| JWT checks on WebSockets: `websocket_jwt_auth()` | `WS /api/v2/orders/live` |
+| WebSocket tests with `AsyncTestClient.websocket_connect()` | `tests/test_scopes_websockets.py` |
+| Request timeout, body size and concurrency limits (`Cheema(request_timeout=..., max_body_bytes=..., max_concurrency=...)`) | `main.py`, `[limits]` in `config/app.toml`, `tests/test_limits.py` |
+| Rate limiting: `RateLimitMiddleware` (429 with `Retry-After`) | `main.py` |
+| Readiness route: `app.add_readiness_route("/ready", extra_checks=...)` | `main.py`, `GET /ready` |
+
+Try the upload and a resumed download. `make_token()` in the tests shows how to make a staff token, and
+`curl -c cookies.txt http://localhost:8000/api/v1/advanced/whoami` returns the CSRF token:
+
+```powershell
+curl -F "file=@notes.txt;type=text/plain" -F "note=March invoice" -H "Authorization: Bearer $TOKEN" -H "x-csrf-token: $CSRF" -b cookies.txt http://localhost:8000/api/v2/files/
+curl -H "Authorization: Bearer $TOKEN" -H "Range: bytes=100-" http://localhost:8000/api/v2/files/<id>
+```
 
 ## 8. Publishing Checklist
 

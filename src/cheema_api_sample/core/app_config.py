@@ -51,6 +51,34 @@ class OpsSettings:
     token_header: str = "x-ops-token"
 
 
+@dataclass(frozen=True)
+class LimitSettings:
+    request_timeout: timedelta = timedelta(seconds=10)
+    max_body_kb: int = 1024
+    max_concurrency: int = 200
+    requests_per_minute: int = 120
+
+
+@dataclass(frozen=True)
+class UploadSettings:
+    folder: str = "data/uploads"
+    max_file_kb: int = 512
+    allowed_types: tuple[str, ...] = ("text/plain", "text/csv", "application/pdf", "image/png", "image/jpeg")
+
+
+@dataclass(frozen=True)
+class JobSettings:
+    workers_in_app: bool = True
+    workers: int = 2
+    receipt_retries: int = 3
+
+
+@dataclass(frozen=True)
+class ReportSettings:
+    daily_cron: str = "0 2 * * *"
+    timezone: str = "UTC"
+
+
 def load_app_config() -> Config:
     # dotenv=False: core/config.py already loads .env.<APP_ENV>.
     return load_config("app", directory=CONFIG_DIR, profiles=settings.APP_ENV, dotenv=False)
@@ -64,10 +92,18 @@ database_settings: DatabaseSettings = bind_settings(DatabaseSettings, app_config
 order_settings: OrderSettings = bind_settings(OrderSettings, app_config.get("orders"), prefix="orders")
 shipping_settings: ShippingSettings = bind_settings(ShippingSettings, app_config.get("shipping"), prefix="shipping")
 ops_settings: OpsSettings = bind_settings(OpsSettings, app_config.get("ops"), prefix="ops")
+limit_settings: LimitSettings = bind_settings(LimitSettings, app_config.get("limits"), prefix="limits")
+upload_settings: UploadSettings = bind_settings(UploadSettings, app_config.get("uploads"), prefix="uploads")
+job_settings: JobSettings = bind_settings(JobSettings, app_config.get("jobs"), prefix="jobs")
+report_settings: ReportSettings = bind_settings(ReportSettings, app_config.get("reports"), prefix="reports")
 
 SETTINGS_SECTIONS = {
     DatabaseSettings: "database",
     OrderSettings: "orders",
     ShippingSettings: "shipping",
     OpsSettings: "ops",
+    LimitSettings: "limits",
+    UploadSettings: "uploads",
+    JobSettings: "jobs",
+    ReportSettings: "reports",
 }

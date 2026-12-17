@@ -83,10 +83,36 @@ async def summary(conn: SQLiteConnection) -> dict:
     return {**row, "revenue": round(row["revenue"], 2)}
 
 
+async def daily_totals(conn: SQLiteConnection, *, days: int) -> list[dict]:
+    """Placed orders and revenue per day (UTC) for the last ``days`` days, newest first."""
+    since = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+    rows = await conn.fetch_all(
+        "SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS orders, SUM(quantity * unit_price) AS revenue"
+        " FROM orders WHERE status = 'placed' AND created_at >= ? GROUP BY day ORDER BY day DESC",
+        (since,),
+    )
+    return [{**row, "revenue": round(row["revenue"], 2)} for row in rows]
+
+
+async def record_receipt(conn: SQLiteConnection, order: dict, *, attempts: int) -> None:
+    """Save the receipt once; a job that runs again for the same order changes nothing."""
+    await conn.execute(
+        "INSERT OR IGNORE INTO receipts (order_id, customer, total, attempts, sent_at) VALUES (?, ?, ?, ?, ?)",
+        (order["id"], order["customer"], order["total"], attempts, _now()),
+    )
+
+
+async def get_receipt(conn: SQLiteConnection, order_id: int) -> dict | None:
+    return await conn.fetch_one(
+        "SELECT order_id, customer, total, attempts, sent_at FROM receipts WHERE order_id = ?", (order_id,)
+    )
+
+
 async def purge_cancelled(conn: SQLiteConnection, *, older_than_days: int) -> int:
     cutoff = (datetime.now(UTC) - timedelta(days=older_than_days)).isoformat()
     return await conn.execute("DELETE FROM orders WHERE status = 'cancelled' AND updated_at < ?", (cutoff,))
 
 
 async def delete_all(conn: SQLiteConnection) -> int:
+    await conn.execute("DELETE FROM receipts")
     return await conn.execute("DELETE FROM orders")

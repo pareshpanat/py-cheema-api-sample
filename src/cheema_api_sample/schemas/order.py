@@ -42,3 +42,23 @@ class ShippingQuote(Model):
     shipping: str
     price: float
     days: int
+
+
+class Receipt(Model):
+    order_id: int
+    customer: str
+    total: float
+    # How many tries the send_receipt job needed (1 when it worked first time).
+    attempts: int
+    sent_at: datetime
+
+
+class DailyTotal(Model):
+    day: str
+    orders: int
+    revenue: float
+
+
+class SalesReport(Model):
+    days: int
+    totals: list[DailyTotal]

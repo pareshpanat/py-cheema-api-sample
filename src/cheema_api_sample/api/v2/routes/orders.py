@@ -11,15 +11,24 @@
 - ``use_translator()``: ``status_text`` in the caller's language.
 - ``app.emit()`` and ``broadcast``: order events for listeners and for ``GET /orders/events``.
 - ``fetch_quote()``: a carrier call behind retry, timeout and a circuit breaker.
+- ``queue_receipt()``: each new order queues a durable ``send_receipt`` job (``core/jobs.py``);
+  ``GET /orders/{id}/receipt`` shows it once the job has run.
+- ``require_scopes()``: ``GET /orders/report`` needs a token with the ``orders:report`` scope.
+- ``websocket_jwt_auth()``: ``WS /orders/live`` checks the token (``?token=``) before it accepts,
+  closes with 1008 when it is missing or invalid, then sends each order event as JSON.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from dataclasses import asdict
 from typing import Annotated
 
 from cheema import (
     APIRouter,
+    Cheema,
+    Depends,
     EventSourceResponse,
     HTTPError,
     Model,
@@ -29,19 +38,29 @@ from cheema import (
     Response,
     RouteCache,
     Translator,
+    WebSocket,
     require_feature,
+    require_scopes,
     status,
     table_response,
     use_settings,
     use_translator,
+    websocket_jwt_auth,
 )
 
 from cheema_api_sample.core.app_config import OrderSettings, order_settings
+from cheema_api_sample.core.config import settings
 from cheema_api_sample.core.events import ORDERS_CHANNEL, broadcast
-from cheema_api_sample.core.problems import EXPRESS_NOT_AVAILABLE, ORDER_NOT_CANCELLABLE, ORDER_NOT_FOUND
-from cheema_api_sample.core.security import StaffUser
+from cheema_api_sample.core.jobs import queue_receipt
+from cheema_api_sample.core.problems import (
+    EXPRESS_NOT_AVAILABLE,
+    ORDER_NOT_CANCELLABLE,
+    ORDER_NOT_FOUND,
+    RECEIPT_NOT_SENT,
+)
+from cheema_api_sample.core.security import JWT_ISSUER, StaffUser, staff_auth
 from cheema_api_sample.db.database import Conn, Tx
-from cheema_api_sample.schemas.order import Order, OrderCreate, OrderSummary, ShippingQuote
+from cheema_api_sample.schemas.order import Order, OrderCreate, OrderSummary, Receipt, SalesReport, ShippingQuote
 from cheema_api_sample.services import order_service
 from cheema_api_sample.services.carrier import build_report, fetch_quote
 
@@ -105,6 +124,8 @@ async def create_order(req: Request, payload: OrderCreate, conn: Tx, t: Lang, re
     )
     await app.emit("order.placed", order)
     await app.cache.invalidate(tag=SUMMARY_TAG)
+    # Kept in the job store, so the receipt still goes out if the app restarts before it runs.
+    await queue_receipt(order["id"])
     response.headers["location"] = req.url_path_for("v2:get_order", order_id=order["id"])
     return _present(order, t)
 
@@ -141,6 +162,18 @@ async def export_orders(req: Request, conn: Conn):
 @router.get("/events", summary="Order events as server-sent events")
 async def order_events():
     return EventSourceResponse(broadcast.sse(ORDERS_CHANNEL, event="order", json_data=True))
+
+
+@router.get(
+    "/report",
+    response_model=SalesReport,
+    summary="Daily sales (needs the orders:report scope)",
+    responses={401: {"description": "No token"}, 403: {"description": "Token without the orders:report scope"}},
+    # The token's "scope" claim ("orders:report other:scope") must hold every scope listed here.
+    dependencies=[Depends(require_scopes("orders:report", user=staff_auth))],
+)
+async def sales_report(conn: Conn, days: Annotated[int, Query(ge=1, le=90)] = 7):
+    return {"days": days, "totals": await order_service.daily_totals(conn, days=days)}
 
 
 @router.get("/settings", summary="Order settings from the config files")
@@ -191,6 +224,26 @@ async def cancel_order(req: Request, order_id: OrderId, conn: Tx, t: Lang, me=St
 
 
 @router.get(
+    "/{order_id:int}/receipt",
+    response_model=Receipt,
+    summary="The order's receipt, once the background job has sent it",
+    responses={404: {"description": "No such order, or the receipt isn't sent yet"}},
+)
+async def get_receipt(order_id: OrderId, conn: Conn):
+    receipt = await order_service.get_receipt(conn, order_id)
+    if receipt is not None:
+        return receipt
+    if await order_service.get_order(conn, order_id) is None:
+        raise _not_found(order_id)
+    raise HTTPError(
+        status.HTTP_404_NOT_FOUND,
+        "The receipt isn't sent yet",
+        {"order_id": order_id},
+        problem_type=RECEIPT_NOT_SENT,
+    )
+
+
+@router.get(
     "/{order_id:int}/shipping-quote",
     response_model=ShippingQuote,
     summary="Shipping quote from the carrier",
@@ -202,3 +255,44 @@ async def shipping_quote(order_id: OrderId, conn: Conn):
         raise _not_found(order_id)
     quote = await fetch_quote(quantity=order["quantity"], shipping=order["shipping"])
     return {"order_id": order_id, "shipping": order["shipping"], **quote}
+
+
+live_orders_auth = websocket_jwt_auth(settings.JWT_SECRET, issuer=JWT_ISSUER)
+
+
+async def live_orders_claims(ws: WebSocket) -> dict | None:
+    """The token's claims, or None when it is missing, expired or badly signed."""
+    try:
+        return await live_orders_auth(ws)
+    except HTTPError:
+        # py-cheema-api 1.1.1 doesn't turn an error raised by a WebSocket dependency into a close
+        # code, so the route closes with 1008 (policy violation) itself.
+        return None
+
+
+def register_order_websocket(app: Cheema, path: str) -> None:
+    """``WS {path}?token=<JWT>``: order events as JSON while the socket is open."""
+
+    @app.websocket(path)
+    async def live_orders(ws: WebSocket, claims=Depends(live_orders_claims)):
+        if claims is None:
+            # Closing before accept() refuses the handshake (HTTP 403 from uvicorn).
+            await ws.close(status.WS_1008_POLICY_VIOLATION)
+            return
+        await ws.accept()
+        await ws.send_json({"event": "hello", "user": claims.get("sub")})
+
+        async def relay():
+            async with broadcast.subscribe(ORDERS_CHANNEL) as subscription:
+                async for message in subscription:
+                    await ws.send_json(message.json())
+
+        relay_task = asyncio.create_task(relay())
+        try:
+            # Messages from the client are ignored; this loop only notices when it goes away.
+            while (await ws.receive()).get("type") != "websocket.disconnect":
+                pass
+        finally:
+            relay_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await relay_task

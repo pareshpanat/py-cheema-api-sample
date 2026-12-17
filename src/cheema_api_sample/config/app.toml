@@ -25,6 +25,36 @@ reset_after = "30s"
 # At most this many reports are built at once; more answer 503.
 max_concurrent_reports = 4
 
+[limits]
+# Every request gets this long before it answers 408.
+request_timeout = "10s"
+# Largest request body in KB (JSON and uploads alike); bigger ones answer 413.
+max_body_kb = 1024
+# Requests handled at once per worker; the rest wait their turn.
+max_concurrency = 200
+# Requests per minute from one client address to one path; more answer 429 with Retry-After.
+requests_per_minute = 120
+
+[uploads]
+# Where POST /api/v2/files stores files, and the largest file in KB (413 above it).
+folder = "data/uploads"
+max_file_kb = 512
+# Only these content types are accepted (415 for anything else).
+allowed_types = ["text/plain", "text/csv", "application/pdf", "image/png", "image/jpeg"]
+
+[jobs]
+# Run the job workers inside the web process. Set false (APP_JOBS__WORKERS_IN_APP=false) and run
+# `cheema worker --app-dir src cheema_api_sample.main:app` to run them in their own process instead.
+workers_in_app = true
+workers = 2
+# A receipt that fails to send is tried again this many times, then kept as a failed job.
+receipt_retries = 3
+
+[reports]
+# The daily sales report runs on this cron line, in this time zone.
+daily_cron = "0 2 * * *"
+timezone = "UTC"
+
 [ops]
 # Header that unlocks the actuator endpoints and the admin dashboard (value: OPS_TOKEN, or DOCS_TOKEN).
 token_header = "x-ops-token"

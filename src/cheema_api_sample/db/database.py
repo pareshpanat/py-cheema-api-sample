@@ -29,6 +29,14 @@ def ensure_database_folder() -> None:
 
 ensure_database_folder()
 
+
+def sibling_file(suffix: str) -> str:
+    """A file beside the database (``data/sample-jobs.db``) for the job store, locks and audit log."""
+    if str(DATABASE_PATH) == ":memory:":
+        return f"sample{suffix}"
+    return str(DATABASE_PATH.with_name(DATABASE_PATH.stem + suffix))
+
+
 # begin="BEGIN IMMEDIATE" takes the write lock when a transaction starts, which avoids
 # "database is locked" when several requests write at once.
 database = SQLiteDatabase(str(DATABASE_PATH), begin="BEGIN IMMEDIATE")
