@@ -9,6 +9,9 @@ after-startup hooks, ``cheema cmd`` commands and the audit log.
   makes it run once per slot even with ``cheema run --workers 4`` on one machine; use
   ``RedisLock("redis://...")`` when several machines share the work.
 - Audit events go to a SQLite table that outlives restarts, and to the ``cheema.events`` log.
+  The log is chained (1.2.1): each event carries the hash of the one before it, with an HMAC key
+  from ``AUDIT_CHAIN_KEY`` when it is set, so an edited, removed or reordered event shows up in
+  ``app.audit.verify()`` and ``cheema cmd ... verify-audit``.
 """
 
 from __future__ import annotations
@@ -67,7 +70,13 @@ def carrier_health() -> dict:
 
 
 def register_ops(app: Cheema) -> Actuator:
-    app.use_audit(AuditLog([SQLiteAuditSink(sibling_file("-audit.db")), LoggingAuditSink()]))
+    app.use_audit(
+        AuditLog(
+            [SQLiteAuditSink(sibling_file("-audit.db")), LoggingAuditSink()],
+            chain=True,
+            chain_key=settings.AUDIT_CHAIN_KEY,
+        )
+    )
 
     actuator = app.add_actuator(
         "/actuator",
@@ -106,6 +115,12 @@ def register_ops(app: Cheema) -> Actuator:
                     }
                     await order_service.create_order(conn, payload)
         return {"added": count}
+
+    @app.command()
+    async def verify_audit(app=None):
+        """Check that no audit event was edited, removed or reordered: cheema cmd ... verify-audit"""
+        problems = app.audit.verify()
+        return {"ok": not problems, "problems": problems}
 
     @app.command()
     async def purge_orders(days: int = order_settings.keep_cancelled_days, app=None):

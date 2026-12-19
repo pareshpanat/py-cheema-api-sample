@@ -63,6 +63,36 @@ token_header = "x-ops-token"
 # The public address of the MCP endpoint for AI agents (py-cheema-api 1.2.0). Agent tokens must
 # name it as their audience ("aud"), so a token issued for another service is refused here.
 resource_url = "http://localhost:8000/mcp"
+# Tools from other MCP servers (py-cheema-api 1.2.1), offered on /mcp next to the sample's own.
+# Each one stays off while its address is empty. Tokens come from the environment:
+# DATABRICKS_TOKEN, SNOWFLAKE_PAT and REMOTE_MCP_TOKEN.
+# A Databricks Genie space: genie_* tools. genie_space is on the space's Settings tab.
+genie_space = ""
+genie_host = ""            # adb-1234567890.12.azuredatabricks.net
+# A Snowflake-managed MCP server (CREATE MCP SERVER): cortex_* tools.
+cortex_database = ""
+cortex_schema = ""
+cortex_server = ""
+cortex_account = ""        # myorg-myaccount
+# Snowflake doesn't mark tools read-only, so name the ones that only read (Cortex Analyst, Cortex Search).
+cortex_read_only = []
+# Any other MCP server over Streamable HTTP, with its tools offered under remote_prefix.
+remote_url = ""
+remote_prefix = "docs_"
+# Remote tools are pinned: one whose description or schema changes is refused until approved.
+# Point this at a folder you commit (config/mcp-pins) to keep the approved fingerprints.
+pins_dir = ""
+
+[assistant]
+# POST /api/v2/assistant/prompt may fetch a page for a question. Private and cloud metadata
+# addresses are always refused; list hosts here to allow only those (empty allows any public host).
+fetch_allowed_hosts = []
+fetch_timeout = "5s"
+fetch_max_kb = 512
+# Commands the assistant suggests may only start with these programs.
+allowed_programs = ["git"]
+# Links in the assistant's replies may only point to these hosts.
+link_hosts = ["example.com", "*.example.com"]
 
 # Feature flags. Change one without a deploy: FEATURE_ORDER_EXPORT=off, or POST /actuator/features/order-export.
 [features]

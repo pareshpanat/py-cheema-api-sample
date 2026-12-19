@@ -110,11 +110,14 @@ def test_route_scopes_still_apply_to_tool_calls():
 
 def test_ops_tools_use_the_actuator_token():
     with MCPTestClient(app, token=agent_token(), headers=HOST) as no_ops:
-        # health is public on the actuator; metrics needs the x-ops-token header as well
+        # health is public on the actuator; metrics needs the x-ops-token header as well.
+        # Since 1.2.1 the actuator's refusal is a tool error that names forward_headers, not a 401
+        # from the MCP endpoint, so the agent knows its own token was fine.
         assert no_ops.call_tool("get_health")["structuredContent"]["status"] in ("UP", "DOWN")
-        with pytest.raises(MCPError) as info:
-            no_ops.call_tool("get_metrics")
-        assert info.value.status == 401
+        refused = no_ops.call_tool("get_metrics")
+        assert refused["isError"] is True
+        assert "HTTP 401" in refused["content"][0]["text"]
+        assert "forward_headers" in refused["content"][0]["text"]
     with MCPTestClient(app, token=agent_token(), headers={**HOST, **OPS}) as ops:
         metrics = ops.call_tool("get_metrics")
         assert metrics["isError"] is False, metrics

@@ -17,9 +17,12 @@ from cheema import (
     RateLimitMiddleware,
     Request,
     RequestIDMiddleware,
+    SecurityHeadersMiddleware,
+    SecurityPolicy,
     SessionMiddleware,
     StructuredLoggingMiddleware,
     TrustedHostMiddleware,
+    rate_limit_key,
 )
 
 from cheema_api_sample.api.v1.routes.advanced import register_websocket_routes
@@ -38,7 +41,9 @@ from cheema_api_sample.core.events import register_events
 from cheema_api_sample.core.jobs import jobs, register_jobs
 from cheema_api_sample.core.lifespan import lifespan
 from cheema_api_sample.core.ops import register_ops
+from cheema_api_sample.core.robots import RobotsTxt
 from cheema_api_sample.db.database import MIGRATIONS_DIR, database
+from cheema_api_sample.public_site import PUBLIC_PREFIX, public_app
 from cheema_api_sample.services.carrier import carrier_breaker
 from cheema_api_sample.web.routes import router as web_router
 from cheema_api_sample.web.templating import STATIC_DIR
@@ -94,6 +99,14 @@ app = Cheema(
     log_format=settings.LOG_FORMAT,
     # Startup banner from config/banner.txt (1.1.0).
     banner=_banner(),
+    # Production security check (1.2.1). Production mode is on with APP_ENV=prod (the `prod` config
+    # profile). Then the app checks its settings at startup, and refuse= stops it on a weak secret,
+    # CORS open to every site, public docs or an MCP endpoint without auth, listing the fixes.
+    # The default only warns. Run `cheema security --app-dir src cheema_api_sample.main:app` to see
+    # the findings in any environment; CI runs it with production settings.
+    security=SecurityPolicy(startup_check="refuse"),
+    # Tokens, keys, passwords and card numbers are hidden in log lines and HTTPError replies (1.2.1).
+    redact_secrets=True,
     openapi_tags=[
         {"name": "health", "description": "Liveness checks, served by both API versions"},
         {"name": "items", "description": "Item catalog"},
@@ -136,6 +149,19 @@ app.mount_static("/static", str(STATIC_DIR), name="static")
 
 app.add_status_route(auth=allow_docs)
 
+# Public pages at /public, a mounted app with its own compression, response cache and job queue.
+app.mount(PUBLIC_PREFIX, public_app)
+
+# /robots.txt from a small extension (core/robots.py).
+app.use_extension(RobotsTxt(disallow=["/actuator", "/admin", "/api/", "/mcp"]))
+
+# OpenAPI document settings: the servers the docs page can send requests to, and a default
+# security requirement for operations that don't list their own: a bearer token, or none ({}).
+app.add_openapi_server("/", description="The server that served these docs")
+app.add_openapi_server("https://api.example.com", description="Production")
+app.add_openapi_security_requirement({"BearerAuth": []})
+app.add_openapi_security_requirement({})
+
 
 async def jobs_ready():
     await jobs.counts()  # raises if the job store can't be read
@@ -151,9 +177,23 @@ app.add_readiness_route(
 
 app.use_asgi(RequestIDMiddleware())
 app.use_asgi(ProxyHeadersMiddleware())
-# Per client IP and path ([limits] requests_per_minute); over the limit answers 429 with Retry-After.
+# Browser security headers on every response (1.2.1): nosniff, frame and referrer policies, a strict
+# Content-Security-Policy on JSON, HSTS on HTTPS and no-store on replies to signed-in requests.
+# SecurityPolicy(headers=True) would add it in production only; here it's on everywhere.
+app.use_asgi(SecurityHeadersMiddleware())
+
+
+def rate_key(scope: dict) -> str:
+    # rate_limit_key (1.2.1): a signed-in caller's bucket follows their token (kept as a hash), so
+    # users behind one office address don't share a limit; anonymous callers count by address.
+    return f"{rate_limit_key(scope)}|{scope.get('path', '')}"
+
+
+# Per caller and path ([limits] requests_per_minute); over the limit answers 429 with Retry-After.
 # It runs after ProxyHeadersMiddleware, so behind a proxy it counts the real client address.
-app.use_asgi(RateLimitMiddleware(max_requests=limit_settings.requests_per_minute, window_seconds=60))
+app.use_asgi(
+    RateLimitMiddleware(max_requests=limit_settings.requests_per_minute, window_seconds=60, key_func=rate_key)
+)
 if settings.LOG_FORMAT:
     # Cheema writes its own access line with log_format set, so keep uvicorn's to warnings and up
     # (one line per request) and skip the plain-text lines below.
@@ -190,12 +230,13 @@ app.use_asgi(
     )
 )
 # The MCP endpoint is exempt: agents send a bearer token, not cookies, and it refuses browser origins.
+# So is the carrier's webhook, which proves itself with a signature instead.
 app.use_asgi(
     CSRFMiddleware(
         cookie_name="cheema_csrf",
         same_site="Lax",
         https_only=settings.COOKIE_HTTPS_ONLY,
-        exempt_paths=[MCP_PATH],
+        exempt_paths=[MCP_PATH, f"{settings.API_V2_PREFIX}/webhooks/carrier"],
     )
 )
 

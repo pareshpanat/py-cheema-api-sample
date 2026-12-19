@@ -12,6 +12,12 @@ ops tools from the actuator, an order resource and a ready-made prompt.
 - Ops tools call the actuator's routes. The ``x-ops-token`` header is passed on to them, so the
   actuator's own token still decides who reads metrics.
 - Each tool call is an ``mcp.tool_call`` audit event.
+- Tools from other MCP servers (1.2.1): ``add_data_tools()`` offers a Databricks Genie space
+  (``genie_*``), a Snowflake-managed MCP server with Cortex Analyst and Cortex Search (``cortex_*``)
+  and any other MCP server, each when ``[mcp]`` in config/app.toml names it. They're called through
+  this endpoint, so the same sign-in, audit log and limits apply. They're pinned: a tool whose
+  name, description or schema changes after it was first listed is refused until you approve it,
+  so a server can't slip new instructions to the agent later.
 
 Connect Claude Code to a running app with:
 
@@ -25,11 +31,17 @@ or, with no server running, over stdio:
 
 from __future__ import annotations
 
+import os
+from collections.abc import Mapping
+from pathlib import Path
+
 from cheema import Cheema, jwt_auth
 from cheema.actuator import Actuator
+from cheema.mcp import MCPServer
+from cheema.mcp.remote import RemoteServer
 
 from cheema_api_sample.api.v2.routes.orders import get_order, list_orders, order_summary, sales_report
-from cheema_api_sample.core.app_config import mcp_settings, ops_settings
+from cheema_api_sample.core.app_config import McpSettings, mcp_settings, ops_settings
 from cheema_api_sample.core.config import settings
 from cheema_api_sample.core.security import JWT_ISSUER
 
@@ -37,6 +49,57 @@ MCP_PATH = "/mcp"
 
 # The same issuer and secret as the rest of the app; add_mcp() also checks aud == resource_url.
 agent_auth = jwt_auth(settings.JWT_SECRET, issuer=JWT_ISSUER)
+
+
+def add_data_tools(mcp: MCPServer, config: McpSettings, environ: Mapping[str, str] = os.environ) -> list[RemoteServer]:
+    """Offer tools from the MCP servers that ``config`` names: Genie, Cortex and one other.
+
+    Tokens come from ``DATABRICKS_TOKEN``, ``SNOWFLAKE_PAT`` and ``REMOTE_MCP_TOKEN``. Nothing
+    connects here: each server's tools are listed when an agent first asks, so a slow or stopped
+    server never holds up startup. With ``pins_dir`` set, the approved fingerprints are kept in
+    ``<pins_dir>/<server>.json``; commit that folder, so a tool that changed is caught on the first
+    listing after a deploy. ``server.approve()`` (after you've checked a changed tool) writes it.
+    """
+
+    def pins(name: str) -> Path | None:
+        return Path(config.pins_dir) / f"{name}.json" if config.pins_dir else None
+
+    servers = []
+    if config.genie_space:
+        # Genie only reads data, so its tools are offered as read-only: genie_query_space_<space>.
+        servers.append(
+            mcp.add_databricks_genie(
+                config.genie_space,
+                host=config.genie_host or None,
+                token=environ.get("DATABRICKS_TOKEN"),
+                pins=pins("genie"),
+            )
+        )
+    if config.cortex_server:
+        # Snowflake doesn't mark tools read-only; only those in cortex_read_only are offered,
+        # since this endpoint doesn't allow writes.
+        servers.append(
+            mcp.add_snowflake_cortex(
+                config.cortex_database,
+                config.cortex_schema,
+                config.cortex_server,
+                account=config.cortex_account or None,
+                token=environ.get("SNOWFLAKE_PAT"),
+                token_type="PROGRAMMATIC_ACCESS_TOKEN",
+                read_only=list(config.cortex_read_only),
+                pins=pins("cortex"),
+            )
+        )
+    if config.remote_url:
+        servers.append(
+            mcp.add_remote(
+                config.remote_url,
+                prefix=config.remote_prefix,
+                token=environ.get("REMOTE_MCP_TOKEN"),
+                pins=pins("remote"),
+            )
+        )
+    return servers
 
 
 def register_agents(app: Cheema, actuator: Actuator) -> None:
@@ -73,3 +136,6 @@ def register_agents(app: Cheema, actuator: Actuator) -> None:
             "/api/v2/orders routes, then get_circuit_breakers to see whether the carrier breaker is open, "
             "then get_health. Say what you found and what you would check next."
         )
+
+    # Genie, Cortex and other MCP servers, when config/app.toml names them (off by default).
+    add_data_tools(mcp, mcp_settings)
