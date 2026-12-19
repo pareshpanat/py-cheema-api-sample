@@ -48,7 +48,7 @@ def _is_prod_env(app_env: str) -> bool:
 
 
 def _validate_production_secrets(
-    app_env: str, session_secret: str, jwt_secret: str, docs_token: str, ops_token: str
+    app_env: str, session_secret: str, jwt_secret: str, docs_token: str, ops_token: str, webhook_secret: str
 ) -> None:
     if not _is_prod_env(app_env):
         return
@@ -63,11 +63,13 @@ def _validate_production_secrets(
         "demo-docs",
         "replace-ops-token",
         "demo-ops",
+        "replace-webhook-secret",
+        "dev-webhook-secret",
     }
-    if any(value in weak_values for value in (session_secret, jwt_secret, docs_token, ops_token)):
+    if any(value in weak_values for value in (session_secret, jwt_secret, docs_token, ops_token, webhook_secret)):
         raise RuntimeError(
             "Production settings are unsafe. "
-            "Configure strong SESSION_SECRET, JWT_SECRET, DOCS_TOKEN and OPS_TOKEN values."
+            "Configure strong SESSION_SECRET, JWT_SECRET, DOCS_TOKEN, OPS_TOKEN and WEBHOOK_SECRET values."
         )
 
 
@@ -94,6 +96,8 @@ class Settings:
     JWT_SECRET: str
     DOCS_TOKEN: str
     OPS_TOKEN: str
+    WEBHOOK_SECRET: str
+    AUDIT_CHAIN_KEY: str | None
     ALLOWED_HOSTS: list[str]
     CORS_ALLOW_ORIGINS: list[str]
     ENABLE_HTTPS_REDIRECT: bool
@@ -110,7 +114,11 @@ class Settings:
         jwt_secret = os.getenv("JWT_SECRET", "dev-secret")
         docs_token = os.getenv("DOCS_TOKEN", "demo-docs")
         ops_token = os.getenv("OPS_TOKEN", "demo-ops")
-        _validate_production_secrets(app_env, session_secret, jwt_secret, docs_token, ops_token)
+        webhook_secret = os.getenv("WEBHOOK_SECRET", "dev-webhook-secret")
+        audit_chain_key = os.getenv("AUDIT_CHAIN_KEY", "").strip() or None
+        _validate_production_secrets(app_env, session_secret, jwt_secret, docs_token, ops_token, webhook_secret)
+        if is_prod and audit_chain_key in {"replace-audit-chain-key", "dev-audit-chain-key"}:
+            raise RuntimeError("Production settings are unsafe. Set a strong AUDIT_CHAIN_KEY, or leave it empty.")
 
         return cls(
             APP_NAME=os.getenv("APP_NAME", "Cheema API Sample"),
@@ -130,6 +138,8 @@ class Settings:
             JWT_SECRET=jwt_secret,
             DOCS_TOKEN=docs_token,
             OPS_TOKEN=ops_token,
+            WEBHOOK_SECRET=webhook_secret,
+            AUDIT_CHAIN_KEY=audit_chain_key,
             ALLOWED_HOSTS=_split_csv(os.getenv("ALLOWED_HOSTS", "127.0.0.1,localhost,testserver")),
             CORS_ALLOW_ORIGINS=_split_csv(os.getenv("CORS_ALLOW_ORIGINS", "http://localhost:3000")),
             ENABLE_HTTPS_REDIRECT=_to_bool(os.getenv("ENABLE_HTTPS_REDIRECT"), default=False),

@@ -36,6 +36,20 @@ jobs:
           cheema --version
           cheema openapi --app-dir src cheema_api_sample.main:app --output openapi.json
 
+      - name: Security check with production settings
+        # cheema security (py-cheema-api 1.2.1) fails the build when production mode would find an
+        # unsafe setting. Throwaway secrets stand in for the real ones here.
+        env:
+          APP_ENV: prod
+          APP_DATABASE__PATH: ${{ runner.temp }}/sample.db
+          APP_UPLOADS__FOLDER: ${{ runner.temp }}/uploads
+        run: |
+          secret() { python -c "import secrets; print(secrets.token_urlsafe(48))"; }
+          export SESSION_SECRET=$(secret) JWT_SECRET=$(secret) DOCS_TOKEN=$(secret) OPS_TOKEN=$(secret)
+          export WEBHOOK_SECRET=$(secret) AUDIT_CHAIN_KEY=$(secret) SECURE_APP_JWT_SECRET=$(secret)
+          cheema security --app-dir src cheema_api_sample.main:app
+          cheema security --factory --app-dir src cheema_api_sample.secure_app:create_app
+
       - name: Test
         env:
           APP_ENV: dev

@@ -54,6 +54,18 @@ class OpsSettings:
 @dataclass(frozen=True)
 class McpSettings:
     resource_url: str = "http://localhost:8000/mcp"
+    # Tools from other MCP servers (1.2.1). Each one is off while its address is empty.
+    genie_space: str = ""
+    genie_host: str = ""
+    cortex_database: str = ""
+    cortex_schema: str = ""
+    cortex_server: str = ""
+    cortex_account: str = ""
+    cortex_read_only: tuple[str, ...] = ()
+    remote_url: str = ""
+    remote_prefix: str = "docs_"
+    # Folder of approved tool fingerprints, one JSON file per server. Empty keeps them in memory.
+    pins_dir: str = ""
 
 
 @dataclass(frozen=True)
@@ -69,6 +81,18 @@ class UploadSettings:
     folder: str = "data/uploads"
     max_file_kb: int = 512
     allowed_types: tuple[str, ...] = ("text/plain", "text/csv", "application/pdf", "image/png", "image/jpeg")
+
+
+@dataclass(frozen=True)
+class AssistantSettings:
+    # Pages the assistant may fetch for a question; empty allows any public host.
+    fetch_allowed_hosts: tuple[str, ...] = ()
+    fetch_timeout: timedelta = timedelta(seconds=5)
+    fetch_max_kb: int = 512
+    # Programs the assistant may suggest commands for.
+    allowed_programs: tuple[str, ...] = ("git",)
+    # Hosts that links in the assistant's replies may point to.
+    link_hosts: tuple[str, ...] = ("example.com", "*.example.com")
 
 
 @dataclass(frozen=True)
@@ -100,6 +124,9 @@ ops_settings: OpsSettings = bind_settings(OpsSettings, app_config.get("ops"), pr
 mcp_settings: McpSettings = bind_settings(McpSettings, app_config.get("mcp"), prefix="mcp")
 limit_settings: LimitSettings = bind_settings(LimitSettings, app_config.get("limits"), prefix="limits")
 upload_settings: UploadSettings = bind_settings(UploadSettings, app_config.get("uploads"), prefix="uploads")
+assistant_settings: AssistantSettings = bind_settings(
+    AssistantSettings, app_config.get("assistant"), prefix="assistant"
+)
 job_settings: JobSettings = bind_settings(JobSettings, app_config.get("jobs"), prefix="jobs")
 report_settings: ReportSettings = bind_settings(ReportSettings, app_config.get("reports"), prefix="reports")
 
@@ -111,6 +138,7 @@ SETTINGS_SECTIONS = {
     McpSettings: "mcp",
     LimitSettings: "limits",
     UploadSettings: "uploads",
+    AssistantSettings: "assistant",
     JobSettings: "jobs",
     ReportSettings: "reports",
 }

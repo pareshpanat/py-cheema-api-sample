@@ -14,11 +14,14 @@ Use this repository as a template for building and publishing your own API servi
 - an orders service on SQLite with migrations, config files and profiles, route caching, feature flags,
   roles, an audit log, translations, events, retries and a circuit breaker, scheduled jobs and app commands
 - ops endpoints and an admin dashboard under `/actuator`
+- an MCP endpoint for AI agents, with tools from Databricks Genie, Snowflake Cortex and other MCP servers
+- the production security check, security headers, signed webhooks, upload checks by content, safe outbound
+  requests, guards for a language model, log redaction and a tamper-evident audit log
 - HTML pages with Jinja2 templates, static files and `url_for()` links
 - `cheema dev` / `cheema run` to serve the app
 - API tests + lint-ready setup for CI
 
-Requires **py-cheema-api 1.2.0** or newer, installed from PyPI. Python 3.11 to 3.15.
+Requires **py-cheema-api 1.2.1** or newer, installed from PyPI. Python 3.11 to 3.15.
 
 ## 1. Quick Start
 
@@ -62,14 +65,16 @@ API docs (dev): `http://127.0.0.1:8000/docs`
 src/cheema_api_sample/
   api/v1/routes/      # v1 HTTP endpoints (health, items, advanced)
   api/v2/routes/      # v2 HTTP endpoints (paged items, lookup, Location header, category tree, system info,
-                      # orders, file uploads)
+                      # orders, file uploads, carrier webhooks, an order assistant)
   api/versions.py     # app.include_version() for v1 and v2
   core/config.py      # env/config loading and validation
   core/app_config.py  # config/app*.toml loaded with profiles, bound to typed settings classes
   core/events.py      # app.on()/app.emit() listeners and the broadcast channel for live order events
   core/jobs.py        # durable job queue (order receipts) and the daily cron job
   core/ops.py         # audit log, actuator + admin dashboard, scheduled job, startup hook, app commands
-  core/agents.py      # MCP endpoint for AI agents: order tools, ops tools, a resource and a prompt
+  core/agents.py      # MCP endpoint for AI agents: order tools, ops tools, a resource, a prompt, and tools
+                      # from Genie, Cortex and other MCP servers
+  core/robots.py      # a small extension (app.use_extension) that serves /robots.txt
   core/security.py    # JWT staff login and the admin > staff > viewer role hierarchy
   core/lifespan.py    # startup/shutdown: values shared through app.state
   core/problems.py    # problem type URIs for RFC 9457 errors
@@ -77,8 +82,10 @@ src/cheema_api_sample/
   db/                 # SQLite database and versioned SQL migrations (db/migrations/V001__*.sql)
   locales/            # en/fr/es translations for the orders endpoints
   schemas/            # request/response models
-  services/           # business logic layer (orders, a stand-in shipping carrier)
+  services/           # business logic layer (orders, a stand-in shipping carrier, language model guards)
   web/                # HTML pages: Jinja2 templates, static files, page routes
+  public_site.py      # a second app mounted at /public: compression, response cache, in-memory job queue
+  secure_app.py       # a small app with SecurityPolicy.strict(): every route needs auth unless @public
   main.py             # app setup + middleware + router mounting
 tests/
 ```
@@ -100,6 +107,10 @@ Important variables:
   leave empty to serve v1 as a normal version (the default in `.env.prod`)
 - `PROBLEM_DETAILS`: `true` (default) for RFC 9457 errors, `false` for the `{"error": ..., "detail": ...}` shape
 - `OPS_TOKEN`: the `x-ops-token` header value that opens the `/actuator` endpoints and the admin dashboard
+- `WEBHOOK_SECRET`: the secret the carrier signs its webhooks with; two values separated by a comma while you rotate
+- `AUDIT_CHAIN_KEY`: HMAC key for the audit log's chain; leave empty to chain with plain SHA-256
+- `DATABRICKS_TOKEN`, `SNOWFLAKE_PAT`, `REMOTE_MCP_TOKEN`: tokens for the MCP servers named in `[mcp]`, when you
+  turn them on
 - `LOG_FORMAT`: empty for plain logs, or `json` (the default in `.env.prod`), `datadog`, `gcp` or another preset for one JSON
   line per log record, access lines included
 - `BROADCAST_URL`: `memory://` (default) keeps live order events in one process; use `redis://host:6379/0`
@@ -108,7 +119,9 @@ Important variables:
 App settings in `src/cheema_api_sample/config/`:
 - `app.toml` holds the database path, order and shipping settings, the ops header and feature flags, plus
   `[limits]` (request timeout, body size, concurrency, requests per minute), `[uploads]` (folder, size and
-  allowed types), `[jobs]` (workers, receipt retries) and `[reports]` (when the daily report runs)
+  allowed types), `[jobs]` (workers, receipt retries), `[reports]` (when the daily report runs),
+  `[mcp]` (the agent endpoint and the Genie, Cortex and other MCP servers it can offer) and `[assistant]`
+  (which pages and links the order assistant may use)
 - `app-dev.toml` and `app-prod.toml` are profiles layered on top, picked by `APP_ENV`
 - any key can be overridden with an `APP_` environment variable, `__` between levels:
   `APP_ORDERS__KEEP_CANCELLED_DAYS=7`, `APP_DATABASE__PATH=/var/lib/sample/sample.db`
@@ -116,7 +129,10 @@ App settings in `src/cheema_api_sample/config/`:
   so a misspelled key or a wrong type stops the app with a clear message
 
 Production safety:
-- if `APP_ENV=prod`, startup fails when secrets (including `OPS_TOKEN`) are weak/default
+- if `APP_ENV=prod`, startup fails when secrets (including `OPS_TOKEN` and `WEBHOOK_SECRET`) are weak/default
+- `APP_ENV=prod` also turns on py-cheema-api's production mode (through the `prod` config profile), and
+  `SecurityPolicy(startup_check="refuse")` in `main.py` stops the app on any unsafe setting it finds: a weak
+  secret, CORS open to every site, public docs, an MCP endpoint without auth, debug mode
 - docs/OpenAPI are disabled by default in production (`ENABLE_DOCS=false`)
 
 ## 4. Run for Production
@@ -130,6 +146,16 @@ cheema run --app-dir src cheema_api_sample.main:app --workers 2
 ```
 
 `cheema run` uses production defaults: `0.0.0.0:8000`, no reload, proxy headers trusted.
+
+Before you deploy, check the settings as production mode will (CI does this on every push):
+
+```powershell
+cheema security --app-dir src cheema_api_sample.main:app
+```
+
+It prints each finding with its fix and exits with code 1 when one would stop the app. Run with
+`APP_ENV=dev` it lists the dev secrets and the public docs, which is expected. If a fix has to wait,
+`CHEEMA_SECURITY_CHECK=warn` lets the app start and only logs the findings.
 
 Recommended deployment pattern:
 - run behind a reverse proxy / ingress (Nginx, Envoy, ALB, etc.)
@@ -157,6 +183,7 @@ processes running the same one.
 ```powershell
 ruff check .
 pytest -q
+cheema security --app-dir src cheema_api_sample.main:app   # with production settings, see section 4
 ```
 
 Export the OpenAPI document (for client generators or contract checks) and check the framework version:
@@ -212,8 +239,25 @@ Orders (py-cheema-api 1.1.0; `POST` calls need the `x-csrf-token` header, as the
 - `WS /api/v2/orders/live?token=<JWT>` — order events as JSON; closes with 1008 when the token is missing, expired or invalid
 
 Files (staff JWT and `x-csrf-token` needed):
-- `POST /api/v2/files/` — multipart upload (`file` and an optional `note`); 413 over `[uploads] max_file_kb`, 415 for other types
+- `POST /api/v2/files/` — multipart upload (`file` and an optional `note`); 413 over `[uploads] max_file_kb`, 415 for
+  other types, and 415 when the file's bytes aren't the type it was sent as
 - `GET /api/v2/files/{file_id}` — download with `ETag` and `Range` support (206), so a broken download can resume
+
+Webhooks and the order assistant (py-cheema-api 1.2.1):
+- `POST /api/v2/webhooks/carrier` — shipping updates signed with `WEBHOOK_SECRET` (`X-Signature`, `X-Timestamp`);
+  400 without the headers, 401 for a wrong signature or an old timestamp, 409 for a replay; no CSRF token needed
+- `POST /api/v2/assistant/prompt` — the prompt the app would send to a model; fetches `page_url` only from public https hosts
+- `POST /api/v2/assistant/sql` — runs SQL a model wrote, only as one read-only SELECT on `orders` or `receipts`
+- `POST /api/v2/assistant/reply` — a model's reply as safe HTML with secrets hidden, and its links checked
+  (staff JWT and `x-csrf-token` needed for all three)
+
+Public pages (`/public`, a mounted app):
+- `GET /public/welcome?lang=fr` — an HTML page, compressed and cached for 30 seconds
+- `GET /public/time` — a value the handler caches in the same store
+- `POST /public/newsletter` — signs up an address and queues a welcome email on an in-memory job queue (`202`)
+- `GET /public/newsletter/jobs/{job_id}` — where that job stands
+- `GET /public/context` — request details built with `ClassDepends`; sent as `Cache-Control: private`
+- `GET /robots.txt` — from a small extension
 
 Readiness:
 - `GET /ready` — 200 when the database, the job store and the carrier circuit are fine, 503 otherwise
@@ -409,10 +453,73 @@ claude mcp add orders -e MCP_TOKEN=$TOKEN -- cheema mcp --app-dir src cheema_api
 `cheema mcp --app-dir src cheema_api_sample.main:app --check` lists what the endpoint offers.
 `tests/test_mcp.py` tests the tools the way an agent calls them, with `MCPTestClient`.
 
+### New in py-cheema-api 1.2.1: security by default, and data tools for agents
+
+1.2.1 has no breaking changes. The sample ran on it with one test change: when the actuator refuses an ops
+tool, agents now get a tool error that names `forward_headers`, not a 401 for their own token.
+
+Production mode and security helpers:
+
+| Feature | Where to look |
+|---|---|
+| Production check: `SecurityPolicy(startup_check="refuse")`, on with `APP_ENV=prod` | `main.py`, section 4, `tests/test_v121_security.py` |
+| `cheema security` and `app.security_report()` | CI's security step, section 4 |
+| `SecurityPolicy.strict()`: `deny_by_default`, `@public`, `@auth_check`, `headers=True`, `allowed_hosts` | `secure_app.py`, `tests/test_secure_app.py` |
+| `SecurityHeadersMiddleware` on every response | `main.py` |
+| `rate_limit_key`: a rate limit per signed-in caller, or per address | `main.py`, `secure_app.py` |
+| `Cheema(redact_secrets=True)`: tokens and keys hidden in logs and error replies | `main.py`, `test_tokens_are_hidden_in_log_lines` |
+| `verify_webhook()` and `sign_webhook()`: signatures, old timestamps and replays | `api/v2/routes/webhooks.py` |
+| `check_upload()` and `safe_filename()`: a file's real type from its bytes | `api/v2/routes/files.py` |
+| `cheema.outbound.afetch()`: no private, loopback or cloud metadata addresses | `POST /api/v2/assistant/prompt` |
+| `cheema.llm`: `untrusted()`, `UNTRUSTED_NOTICE`, `check_sql()`, `safe_argv()`, `check_url()`, `safe_html()`, `redact_secrets()` | `services/assistant.py`, `api/v2/routes/assistant.py` |
+| `AuditLog(chain=True, chain_key=...)` and `audit.verify()` | `core/ops.py`, `cheema cmd ... verify-audit` |
+
+Tools from other MCP servers, offered on `/mcp` with the same sign-in, audit log and limits as the sample's own.
+Each one is off until `[mcp]` in `config/app.toml` names it:
+
+| Server | Settings | Token |
+|---|---|---|
+| A Databricks Genie space (`genie_*` tools, read-only) | `genie_space`, `genie_host` | `DATABRICKS_TOKEN` |
+| A Snowflake-managed MCP server with Cortex Analyst and Cortex Search (`cortex_*`) | `cortex_database`, `cortex_schema`, `cortex_server`, `cortex_account`, `cortex_read_only` | `SNOWFLAKE_PAT` |
+| Any other MCP server over Streamable HTTP | `remote_url`, `remote_prefix` | `REMOTE_MCP_TOKEN` |
+
+Remote tools are pinned. A tool whose name, description or schema changes after it was first listed is
+refused until you approve it, so a server can't slip new instructions to the agent later. Set
+`pins_dir = "config/mcp-pins"` and commit that folder to keep the approved fingerprints across deploys;
+`approve()` on the server `add_data_tools()` returns writes them. `tests/test_mcp_remote.py` runs all of this
+against a stand-in for Genie on 127.0.0.1; no Databricks or Snowflake account is needed.
+
+Turning on the chained audit log in a project with an existing audit file: start a new file
+(`data/sample-audit.db`), because `verify()` reports each event from before the chain as having no chain link.
+
+Upgrading your own project from 1.2.0? Read the
+[upgrade notes](https://github.com/pareshpanat/py-cheema-api#upgrading-from-120).
+
+### Features the framework's old example showed
+
+py-cheema-api 1.2.1 removed its `examples/app.py` in favour of this repository. These features were only
+in that file, and now have a place here:
+
+| Feature | Where to look |
+|---|---|
+| `CompressionMiddleware` (gzip, deflate, Brotli with the `brotli` package) | `public_site.py` |
+| `ResponseCacheMiddleware` sharing a `MemoryCache` with handlers | `public_site.py`, `GET /public/welcome` and `/public/time` |
+| `HTMLResponse` with `response_class=` | `GET /public/welcome` |
+| `InMemoryJobQueue`, `add_state_resource()`, `app_state_dependency()` | `POST /public/newsletter` |
+| `ClassDepends` and `dependency_group()` | `GET /public/context` |
+| `HTTPException` (the same class as `HTTPError`) | `POST /public/newsletter` (409) |
+| `app.mount()` for a second Cheema app with its own middleware and OpenAPI | `main.py`, `public_site.py` |
+| `use_extension()` | `core/robots.py`, `GET /robots.txt` |
+| `add_openapi_server()`, `add_openapi_security_requirement()` | `main.py` |
+| `set_openapi_reuse_parameters()` | `public_site.py`, `/public/openapi.json` |
+
+`tests/test_public_site.py` covers them.
+
 ## 8. Publishing Checklist
 
 - Update `pyproject.toml` project metadata and repository URLs
-- Replace placeholder secrets in `.env.prod`, including `OPS_TOKEN`
+- Replace placeholder secrets in `.env.prod`, including `OPS_TOKEN`, `WEBHOOK_SECRET` and `AUDIT_CHAIN_KEY`
+- Run `cheema security` with your production settings
 - Confirm `ALLOWED_HOSTS` and `CORS_ALLOW_ORIGINS` for your domains
 - Add your license year/owner in `LICENSE`
 - Enable branch protection and CI required checks in GitHub
