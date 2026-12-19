@@ -52,6 +52,11 @@ class OpsSettings:
 
 
 @dataclass(frozen=True)
+class McpSettings:
+    resource_url: str = "http://localhost:8000/mcp"
+
+
+@dataclass(frozen=True)
 class LimitSettings:
     request_timeout: timedelta = timedelta(seconds=10)
     max_body_kb: int = 1024
@@ -92,6 +97,7 @@ database_settings: DatabaseSettings = bind_settings(DatabaseSettings, app_config
 order_settings: OrderSettings = bind_settings(OrderSettings, app_config.get("orders"), prefix="orders")
 shipping_settings: ShippingSettings = bind_settings(ShippingSettings, app_config.get("shipping"), prefix="shipping")
 ops_settings: OpsSettings = bind_settings(OpsSettings, app_config.get("ops"), prefix="ops")
+mcp_settings: McpSettings = bind_settings(McpSettings, app_config.get("mcp"), prefix="mcp")
 limit_settings: LimitSettings = bind_settings(LimitSettings, app_config.get("limits"), prefix="limits")
 upload_settings: UploadSettings = bind_settings(UploadSettings, app_config.get("uploads"), prefix="uploads")
 job_settings: JobSettings = bind_settings(JobSettings, app_config.get("jobs"), prefix="jobs")
@@ -102,6 +108,7 @@ SETTINGS_SECTIONS = {
     OrderSettings: "orders",
     ShippingSettings: "shipping",
     OpsSettings: "ops",
+    McpSettings: "mcp",
     LimitSettings: "limits",
     UploadSettings: "uploads",
     JobSettings: "jobs",

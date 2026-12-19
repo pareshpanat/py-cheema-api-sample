@@ -33,7 +33,8 @@ dependencies = [
   # 1.1.0 is needed for the orders sample: config files and profiles, the SQLite database and
   # migrations, route caching, feature flags, roles, audit, translations, events, resilience,
   # the actuator and admin dashboard, scheduled jobs and app commands. 1.1.1 is its security release.
-  "py-cheema-api[server,templates]>=1.1.1",
+  # 1.2.0 adds the MCP endpoint for AI agents in core/agents.py.
+  "py-cheema-api[server,templates]>=1.2.0",
   "uvicorn>=0.30.0",
 ]
 

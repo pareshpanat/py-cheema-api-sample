@@ -18,7 +18,7 @@ Use this repository as a template for building and publishing your own API servi
 - `cheema dev` / `cheema run` to serve the app
 - API tests + lint-ready setup for CI
 
-Requires **py-cheema-api 1.1.1** or newer, installed from PyPI. Python 3.11 to 3.15.
+Requires **py-cheema-api 1.2.0** or newer, installed from PyPI. Python 3.11 to 3.15.
 
 ## 1. Quick Start
 
@@ -69,6 +69,7 @@ src/cheema_api_sample/
   core/events.py      # app.on()/app.emit() listeners and the broadcast channel for live order events
   core/jobs.py        # durable job queue (order receipts) and the daily cron job
   core/ops.py         # audit log, actuator + admin dashboard, scheduled job, startup hook, app commands
+  core/agents.py      # MCP endpoint for AI agents: order tools, ops tools, a resource and a prompt
   core/security.py    # JWT staff login and the admin > staff > viewer role hierarchy
   core/lifespan.py    # startup/shutdown: values shared through app.state
   core/problems.py    # problem type URIs for RFC 9457 errors
@@ -373,6 +374,40 @@ Try the upload and a resumed download. `make_token()` in the tests shows how to 
 curl -F "file=@notes.txt;type=text/plain" -F "note=March invoice" -H "Authorization: Bearer $TOKEN" -H "x-csrf-token: $CSRF" -b cookies.txt http://localhost:8000/api/v2/files/
 curl -H "Authorization: Bearer $TOKEN" -H "Range: bytes=100-" http://localhost:8000/api/v2/files/<id>
 ```
+
+### New in py-cheema-api 1.2.0: tools for AI agents
+
+`core/agents.py` serves part of the app to Claude and other AI agents over MCP, at `/mcp`. An agent can
+look orders up and check how the app is doing, but it can't place or cancel orders: only read routes are
+offered.
+
+| What agents get | How it's set up |
+|---|---|
+| `list_orders`, `get_order`, `order_summary`, `sales_report` | `mcp.expose(...)` on the order routes, with short tool names |
+| `get_health`, `get_info`, `get_metrics`, `get_circuit_breakers`, `get_scheduled_tasks` | `mcp.add_ops(actuator, include=[...])` over the actuator |
+| The resource `orders://orders/{order_id}` | `mcp.expose_resource(get_order, ...)` |
+| The prompt `investigate_slow_orders` | `@mcp.prompt()` |
+
+Signing in works like the rest of the app:
+
+- `/mcp` needs a JWT from the sample's issuer whose audience (`aud`) is `resource_url` in the `[mcp]`
+  section of `config/app.toml`. Without one, agents get a 401 that tells them where to sign in.
+- Each tool call runs through the app with the agent's token, so `sales_report` still needs the
+  `orders:report` scope, and `get_metrics` still needs the `x-ops-token` header (it's passed on with
+  `forward_headers`).
+- Tool calls are recorded as `mcp.tool_call` audit events.
+- `/mcp` is left out of the CSRF check, because agents send a bearer token, not cookies.
+
+`agent_token()` in `tests/test_mcp.py` shows how to make an agent token. Connect Claude Code to a running
+app, or have it start the app itself over stdio:
+
+```powershell
+claude mcp add --transport http orders http://localhost:8000/mcp --header "Authorization: Bearer $TOKEN"
+claude mcp add orders -e MCP_TOKEN=$TOKEN -- cheema mcp --app-dir src cheema_api_sample.main:app --token-env MCP_TOKEN
+```
+
+`cheema mcp --app-dir src cheema_api_sample.main:app --check` lists what the endpoint offers.
+`tests/test_mcp.py` tests the tools the way an agent calls them, with `MCPTestClient`.
 
 ## 8. Publishing Checklist
 

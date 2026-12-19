@@ -24,6 +24,7 @@ from cheema import (
     SQLiteAuditSink,
     SQLiteLock,
 )
+from cheema.actuator import Actuator
 
 from cheema_api_sample.core.app_config import ops_settings, order_settings
 from cheema_api_sample.core.config import settings
@@ -65,10 +66,10 @@ def carrier_health() -> dict:
     }
 
 
-def register_ops(app: Cheema) -> None:
+def register_ops(app: Cheema) -> Actuator:
     app.use_audit(AuditLog([SQLiteAuditSink(sibling_file("-audit.db")), LoggingAuditSink()]))
 
-    app.add_actuator(
+    actuator = app.add_actuator(
         "/actuator",
         include=ACTUATOR_ENDPOINTS,
         auth=ops_only,
@@ -112,3 +113,5 @@ def register_ops(app: Cheema) -> None:
         async with database.acquire() as conn:
             removed = await order_service.purge_cancelled(conn, older_than_days=days)
         return {"removed": removed}
+
+    return actuator
