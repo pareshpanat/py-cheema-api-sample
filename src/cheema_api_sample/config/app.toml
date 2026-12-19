@@ -59,6 +59,11 @@ timezone = "UTC"
 # Header that unlocks the actuator endpoints and the admin dashboard (value: OPS_TOKEN, or DOCS_TOKEN).
 token_header = "x-ops-token"
 
+[mcp]
+# The public address of the MCP endpoint for AI agents (py-cheema-api 1.2.0). Agent tokens must
+# name it as their audience ("aud"), so a token issued for another service is refused here.
+resource_url = "http://localhost:8000/mcp"
+
 # Feature flags. Change one without a deploy: FEATURE_ORDER_EXPORT=off, or POST /actuator/features/order-export.
 [features]
 order-export = true

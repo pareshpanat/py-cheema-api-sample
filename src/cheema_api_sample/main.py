@@ -25,6 +25,7 @@ from cheema import (
 from cheema_api_sample.api.v1.routes.advanced import register_websocket_routes
 from cheema_api_sample.api.v2.routes.orders import register_order_websocket
 from cheema_api_sample.api.versions import register_api_versions
+from cheema_api_sample.core.agents import MCP_PATH, register_agents
 from cheema_api_sample.core.app_config import (
     CONFIG_DIR,
     SETTINGS_SECTIONS,
@@ -121,9 +122,11 @@ app.features.define("order-export", description="GET /api/v2/orders/export", def
 app.features.define("express-shipping", description="Express shipping for new orders")
 
 register_events(app)
-register_ops(app)
+actuator = register_ops(app)
 register_jobs(app)
 register_api_versions(app)
+# MCP tools for AI agents (1.2.0), after the routes they point at.
+register_agents(app, actuator)
 register_websocket_routes(app, f"{settings.API_V1_PREFIX}/advanced")
 register_order_websocket(app, f"{settings.API_V2_PREFIX}/orders/live")
 
@@ -186,7 +189,15 @@ app.use_asgi(
         partitioned=False,
     )
 )
-app.use_asgi(CSRFMiddleware(cookie_name="cheema_csrf", same_site="Lax", https_only=settings.COOKIE_HTTPS_ONLY))
+# The MCP endpoint is exempt: agents send a bearer token, not cookies, and it refuses browser origins.
+app.use_asgi(
+    CSRFMiddleware(
+        cookie_name="cheema_csrf",
+        same_site="Lax",
+        https_only=settings.COOKIE_HTTPS_ONLY,
+        exempt_paths=[MCP_PATH],
+    )
+)
 
 if settings.ENABLE_HTTPS_REDIRECT:
     # Redirect only to our own hosts, so a forged Host header can't send people to another site.
