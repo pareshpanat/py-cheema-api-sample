@@ -2,6 +2,8 @@
 
 Production-focused Python REST API starter built with `py-cheema-api`.
 
+py-cheema-api documentation: https://pycheemaapi.devconsole.org/
+
 Use this repository as a template for building and publishing your own API service with:
 - layered project structure (`api`, `schemas`, `services`, `core`)
 - environment-based configuration
@@ -312,7 +314,7 @@ rejections) is `application/problem+json`:
 | Self-referencing models (`children: list[Category]`) | `schemas/category.py`, `api/v2/routes/categories.py` |
 
 Upgrading your own project from 1.0.3? Read the
-[upgrade notes](https://github.com/pareshpanat/py-cheema-api#upgrading-from-103-or-earlier): if you use string
+[upgrade notes](https://pycheemaapi.devconsole.org/docs/releases/#upgrading-from-103-or-earlier): if you use string
 annotations, validation that used to be skipped now runs.
 
 ### New in py-cheema-api 1.0.5
@@ -333,7 +335,7 @@ Tests that need the lifespan's values enter the client: `with TestClient(app) as
 without `with` doesn't run startup or shutdown.
 
 Upgrading your own project from 1.0.4? Read the
-[upgrade notes](https://github.com/pareshpanat/py-cheema-api#upgrading-from-104-or-earlier): apps mounted with
+[upgrade notes](https://pycheemaapi.devconsole.org/docs/releases/#upgrading-from-104-or-earlier): apps mounted with
 `app.mount()` now get startup and shutdown, and Starlette-based ones get the full path.
 
 ### New in py-cheema-api 1.1.0
@@ -372,7 +374,7 @@ tests can show retries, timeouts and the circuit breaker opening. Replace it wit
 keep the decorators.
 
 Upgrading your own project from 1.0.6? Read the
-[upgrade notes](https://github.com/pareshpanat/py-cheema-api#upgrading-from-106). In this sample the
+[upgrade notes](https://pycheemaapi.devconsole.org/docs/releases/#upgrading-from-106). In this sample the
 only change was the access log: with `log_format` set, py-cheema-api writes its own line per request, so
 `main.py` quiets uvicorn's access log and skips the sample's own print line.
 
@@ -391,7 +393,7 @@ redirect, and `tests/test_v111_features.py` shows the new defaults working here.
 | The `/docs` and `/redoc` pages load pinned Swagger UI and ReDoc versions | Nothing to change |
 
 Upgrading your own project from 1.1.0? Read the
-[upgrade notes](https://github.com/pareshpanat/py-cheema-api#upgrading-from-110).
+[upgrade notes](https://pycheemaapi.devconsole.org/docs/releases/#upgrading-from-110).
 
 ### Uploads, background jobs, scopes and limits
 
@@ -493,7 +495,7 @@ Turning on the chained audit log in a project with an existing audit file: start
 (`data/sample-audit.db`), because `verify()` reports each event from before the chain as having no chain link.
 
 Upgrading your own project from 1.2.0? Read the
-[upgrade notes](https://github.com/pareshpanat/py-cheema-api#upgrading-from-120).
+[upgrade notes](https://pycheemaapi.devconsole.org/docs/releases/#upgrading-from-120).
 
 ### Features the framework's old example showed
 
