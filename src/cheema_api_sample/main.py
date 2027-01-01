@@ -76,6 +76,10 @@ app = Cheema(
     max_concurrency=limit_settings.max_concurrency,
     multipart_max_file_size=upload_settings.max_file_kb * 1024,
     multipart_max_part_size=upload_settings.max_file_kb * 1024,
+    # Streams such as GET /orders/events and /orders/export stop as soon as their client leaves, and
+    # free their place under max_concurrency (py-cheema-api 1.5.0). Code after the last chunk of a
+    # stopped stream doesn't run; background tasks and dependency cleanup still do.
+    stop_streams_on_disconnect=True,
     title=settings.APP_NAME,
     version=settings.VERSION,
     redirect_slashes=True,
