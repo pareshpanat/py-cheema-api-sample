@@ -23,7 +23,7 @@ Use this repository as a template for building and publishing your own API servi
 - `cheema dev` / `cheema run` to serve the app
 - API tests + lint-ready setup for CI
 
-Requires **py-cheema-api 1.2.1** or newer, installed from PyPI. Python 3.11 to 3.15.
+Requires **py-cheema-api 1.5.0** or newer, installed from PyPI. Python 3.11 to 3.15.
 
 ## 1. Quick Start
 
@@ -496,6 +496,21 @@ Turning on the chained audit log in a project with an existing audit file: start
 
 Upgrading your own project from 1.2.0? Read the
 [upgrade notes](https://pycheemaapi.devconsole.org/docs/releases/#upgrading-from-120).
+
+### New in py-cheema-api 1.5.0
+
+The sample turns on one new setting, `Cheema(stop_streams_on_disconnect=True)` in `main.py`: the order event
+stream and the exports stop as soon as their client leaves. `tests/test_v150_features.py` shows it.
+
+1.5.0 changes some behaviour. The sample's code needed no change for it, but check these in your own project:
+
+- requests with an API key header are no longer cached
+- `check_sql()` refuses more, such as dollar quoting and tables named in unusual ways
+- a `response_model` given as a name now filters replies
+- a request can't set a `ClassVar` of a `Model`
+
+The [upgrade notes](https://pycheemaapi.devconsole.org/docs/releases/#upgrading-from-140) list every change
+and the way back where there is one.
 
 ### Features the framework's old example showed
 

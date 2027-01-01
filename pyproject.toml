@@ -36,7 +36,8 @@ dependencies = [
   # 1.2.0 adds the MCP endpoint for AI agents in core/agents.py. 1.2.1 adds the production security
   # check, the security helpers (webhooks, upload checks, safe outbound requests, language model guards,
   # log redaction, a chained audit log) and tools from Databricks Genie, Snowflake Cortex and other MCP servers.
-  "py-cheema-api[server,templates]>=1.2.1",
+  # 1.5.0 stops streams when their client leaves (stop_streams_on_disconnect in main.py).
+  "py-cheema-api[server,templates]>=1.5.0",
   "uvicorn>=0.30.0",
 ]
 
