@@ -37,7 +37,8 @@ dependencies = [
   # check, the security helpers (webhooks, upload checks, safe outbound requests, language model guards,
   # log redaction, a chained audit log) and tools from Databricks Genie, Snowflake Cortex and other MCP servers.
   # 1.5.0 stops streams when their client leaves (stop_streams_on_disconnect in main.py).
-  "py-cheema-api[server,templates]>=1.5.0",
+  # 1.5.3 closes security holes in sign-in, caching and input checks, so it is the minimum.
+  "py-cheema-api[server,templates]>=1.5.3",
   "uvicorn>=0.30.0",
 ]
 
