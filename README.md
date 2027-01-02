@@ -23,7 +23,7 @@ Use this repository as a template for building and publishing your own API servi
 - `cheema dev` / `cheema run` to serve the app
 - API tests + lint-ready setup for CI
 
-Requires **py-cheema-api 1.5.0** or newer, installed from PyPI. Python 3.11 to 3.15.
+Requires **py-cheema-api 1.5.3** or newer, installed from PyPI. Python 3.11 to 3.15.
 
 ## 1. Quick Start
 
@@ -511,6 +511,20 @@ stream and the exports stop as soon as their client leaves. `tests/test_v150_fea
 
 The [upgrade notes](https://pycheemaapi.devconsole.org/docs/releases/#upgrading-from-140) list every change
 and the way back where there is one.
+
+### New in py-cheema-api 1.5.3
+
+1.5.3 closes security holes, so it is now the minimum version. The sample's code needed no change for it.
+Check these in your own project:
+
+- scopes are checked on every use of a sign-in dependency, also when one request uses it twice
+- an optional sign-in (`auto_error=False`) used as an `auth=` gate now refuses callers it finds nobody for
+- a list, dict or model as a parameter default is copied for each request
+- templates named `.html.j2` or `.jinja2` escape their values
+- a stream whose client has left is stopped after 5 minutes; the sample stops it at once
+  (`stop_streams_on_disconnect=True`)
+
+The [upgrade notes](https://pycheemaapi.devconsole.org/docs/releases#upgrading-from-152) list every change.
 
 ### Features the framework's old example showed
 
